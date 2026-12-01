@@ -57,7 +57,6 @@
     <application
         android:name=".EtaApp"
         android:allowBackup="false"
-        android:profileableByShell="true"
         android:description="@string/xposed_description"
         android:enableOnBackInvokedCallback="true"
         android:hasCode="true"
@@ -66,6 +65,10 @@
         android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round">
+
+        <!-- 允许 shell 侧 perfetto/simpleperf 采样，用于 baseline profile 采集。
+             profileableByShell 是 <profileable> 的属性，不能直接写在 <application> 上。 -->
+        <profileable android:shell="true" />
 
         <activity
             android:name=".ui.MainActivity"
