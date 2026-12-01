@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.voice
 
+import android.content.pm.ServiceInfo
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
@@ -111,6 +112,39 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private val playback by lazy {
         SpeechPlaybackController(this, scope, beforePlayback = speechForeground::playback, afterPlayback = speechForeground::stop)
     }
+    /** 当前已提升的前台类型，避免重复 startForeground。 */
+    private var speechForegroundType: Int? = null
+
+    private val speechForeground by lazy { AssistantSpeechForeground(this) }
+
+    /**
+     * 按语音阶段维护前台服务类型。
+     *
+     * 录制 -> MICROPHONE，朗读 -> MEDIA_PLAYBACK，其余阶段直接退出前台。
+     * 只在类型真正变化时切换，避免每个状态回调都触发一次通知更新。
+     */
+    private fun syncSpeechForeground(phase: EtaSpeechPhase) {
+        val target = when (phase) {
+            EtaSpeechPhase.STARTING, EtaSpeechPhase.LISTENING, EtaSpeechPhase.RECOGNIZING ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            else -> null
+        }
+        if (target == speechForegroundType) return
+        val previous = speechForegroundType
+        speechForegroundType = target
+        runCatching {
+            when (target) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE -> speechForeground.recording()
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK -> speechForeground.playback()
+                null -> if (previous != null) speechForeground.stop()
+            }
+        }.onFailure { failure ->
+            // 提升失败时不要卡在"以为已在前台"的错误状态，让下一次状态变化重试。
+            speechForegroundType = null
+            android.util.Log.w("EtaSpeechForeground", "提升前台服务失败: ${failure.message}")
+        }
+    }
+
     private val speechInput by lazy {
         SpeechInputController(
             context = this,
@@ -182,6 +216,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         scope.launch(Dispatchers.Main.immediate) {
             speechInput.state.collect { state ->
                 speechLevel = state.level
+                // 浮层不是前台 Activity：录音/播放期间必须把服务提升为对应前台类型，
+                // 否则 Android 15 会以 "started from background" 为由拒绝麦克风，
+                // 荣耀的上滑清理也会直接把进程算作可回收。
+                syncSpeechForeground(state.phase)
                 if (state.preview.isNotBlank() && state.preview != inputText.text.toString()) {
                     inputText.setTextAndPlaceCursorAtEnd(state.preview)
                 }
