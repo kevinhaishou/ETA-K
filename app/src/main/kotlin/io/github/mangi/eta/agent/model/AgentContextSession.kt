@@ -71,8 +71,14 @@ internal class AgentContextSession(
             }
             return
         }
-        if (!force && (!config.autoCompactionEnabled || contextWindow == null || before == null ||
-                before < contextWindow * TRIGGER_RATIO)
+        // 预判下一步：本轮请求还要再追加用户输入与工具结果，留出 HEADROOM_RATIO 余量，
+        // 否则会卡在"这一轮刚好没超、下一轮突然爆"的节奏上，响应忽快忽慢。
+        val limit = contextWindow?.let { (it * TRIGGER_RATIO).toInt() }
+        val headroom = contextWindow?.let { (it * HEADROOM_RATIO).toInt() } ?: 0
+        if (!force && (
+            !config.autoCompactionEnabled || limit == null || before == null ||
+                before + headroom < limit
+            )
         ) {
             try {
                 publishSnapshot()
@@ -142,6 +148,16 @@ internal class AgentContextSession(
     }
 
     private companion object {
-        const val TRIGGER_RATIO = 0.85
+        /**
+         * 自动压缩触发点。
+         *
+         * 原先 0.85 意味着上下文涨到窗口的 85% 才开始压缩，之前每一轮都带着
+         * 接近满窗的历史请求，首字延迟与思考耗时随会话变长线性上升。
+         * 降到 0.72 让压缩更早介入，换取每轮更短的输入与更稳定的响应速度。
+         */
+        const val TRIGGER_RATIO = 0.72
+
+        /** 预留本轮新增（用户输入 + 工具输出）的余量，避免"刚好没超"就放行。 */
+        const val HEADROOM_RATIO = 0.10
     }
 }
