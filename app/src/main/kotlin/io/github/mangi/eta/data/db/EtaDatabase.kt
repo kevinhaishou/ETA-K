@@ -78,8 +78,15 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_29_30,
                     )
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
-                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            createTextChunkCleanup(db)
+                            tuneConnection(db)
+                        }
+
+                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            createTextChunkCleanup(db)
+                            tuneConnection(db)
+                        }
                     })
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -219,6 +226,19 @@ internal abstract class EtaDatabase : RoomDatabase() {
             database.execSQL(
                 "ALTER TABLE scheduled_tasks ADD COLUMN show_running_notification INTEGER NOT NULL DEFAULT 0"
             )
+        }
+
+        /**
+         * 连接级 PRAGMA 调优。eta.db 已达数百 MB（历史消息与压缩检查点的分块占大头），
+         * 默认参数下每次按会话回溯消息都要走 pread 并反复解析 B-tree 页。
+         * mmap 让读命中页表，cache_size 给足页缓存，busy_timeout 让并发写等锁而不是立刻失败。
+         * 只在 onCreate/onOpen 执行，对已有库同样生效，不改 schema。
+         */
+        private fun tuneConnection(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            database.execSQL("PRAGMA busy_timeout = 5000")
+            database.execSQL("PRAGMA temp_store = MEMORY")
+            database.execSQL("PRAGMA cache_size = -16384")
+            database.execSQL("PRAGMA mmap_size = 134217728")
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

@@ -6,6 +6,7 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.os.Handler
 import android.os.Looper
+import android.os.StrictMode
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.RootAccess
@@ -49,6 +50,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
+        installStrictModeProbeIfRequested()
         Prefs.initLocal(this)
         CustomizationStore.init(this)
         AppStrings.init(this)
@@ -109,6 +111,29 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         }
     }
 
+    /**
+     * 主线程 IO 取证开关。默认关闭，关闭时只多一次 Settings 读取，不产生 StrictMode 开销。
+     *
+     * 排查启动卡顿或掉帧时执行：
+     *   settings put global eta_strict_mode 1
+     * 冷启一次，命中主线程磁盘读写的方法会以 StrictMode tag 打进 logcat；
+     * 采集完改回 settings put global eta_strict_mode 0 再冷启，恢复零开销。
+     */
+    private fun installStrictModeProbeIfRequested() {
+        val requested = runCatching {
+            android.provider.Settings.Global.getInt(contentResolver, STRICT_MODE_KEY, 0) == 1
+        }.getOrDefault(false)
+        if (!requested) return
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectCustomSlowCalls()
+                .penaltyLog()
+                .build()
+        )
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
@@ -139,6 +164,8 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
     }
 
     companion object {
+        private const val STRICT_MODE_KEY = "eta_strict_mode"
+
         @Volatile
         var serviceInstance: XposedService? = null
             private set
