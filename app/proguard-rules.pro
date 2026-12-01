@@ -90,3 +90,21 @@
 -keep class org.vosk.** { *; }
 -keepclassmembers class org.vosk.** { *; }
 -dontwarn org.vosk.**
+
+# ── ViewModel 反射构造 ───────────────────────────────────────────────────────
+# ViewModelProvider.AndroidViewModelFactory 通过反射查找 (Application) 构造器；
+# SavedStateViewModelFactory 还会找 (Application, SavedStateHandle)。
+# R8 裁掉这些构造器后，打开首页直接抛：
+#   RuntimeException: Cannot create an instance of class <混淆名>
+# 实测崩溃点 AgentAppViewModel（mapping 里映射为 xb）。
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep,allowoptimization class * extends androidx.lifecycle.ViewModel {
+    <init>(android.app.Application);
+    <init>(android.app.Application, androidx.lifecycle.SavedStateHandle);
+}
+# AndroidViewModel 子类由 AndroidViewModelFactory 按 (Application) 构造
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+}
