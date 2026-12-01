@@ -110,12 +110,17 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var speechHeld = false
     private val speechForeground by lazy { AssistantSpeechForeground(this) }
     private val playback by lazy {
-        SpeechPlaybackController(this, scope, beforePlayback = speechForeground::playback, afterPlayback = speechForeground::stop)
+        SpeechPlaybackController(
+            this,
+            scope,
+            // 朗读同样走统一的类型推导；stop() 可能抛异常，必须兜住，
+            // 否则会打断播放控制在 finally 里的收尾。
+            beforePlayback = { runCatching { syncSpeechForeground(EtaSpeechPhase.IDLE, wantPlayback = true) } },
+            afterPlayback = { runCatching { syncSpeechForeground(EtaSpeechPhase.IDLE) } },
+        )
     }
     /** 当前已提升的前台类型，避免重复 startForeground。 */
     private var speechForegroundType: Int? = null
-
-    private val speechForeground by lazy { AssistantSpeechForeground(this) }
 
     /**
      * 按语音阶段维护前台服务类型。
@@ -123,9 +128,15 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
      * 录制 -> MICROPHONE，朗读 -> MEDIA_PLAYBACK，其余阶段直接退出前台。
      * 只在类型真正变化时切换，避免每个状态回调都触发一次通知更新。
      */
-    private fun syncSpeechForeground(phase: EtaSpeechPhase) {
-        val target = when (phase) {
-            EtaSpeechPhase.STARTING, EtaSpeechPhase.LISTENING, EtaSpeechPhase.RECOGNIZING ->
+    private fun syncSpeechForeground(
+        phase: EtaSpeechPhase,
+        wantPlayback: Boolean = false,
+    ) {
+        val target = when {
+            wantPlayback -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            phase == EtaSpeechPhase.STARTING ||
+                phase == EtaSpeechPhase.LISTENING ||
+                phase == EtaSpeechPhase.RECOGNIZING ->
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             else -> null
         }
@@ -150,8 +161,12 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             context = this,
             scope = scope,
             automaticEndpoint = true,
-            beforeCapture = speechForeground::recording,
-            afterCapture = speechForeground::stop,
+            // 前台类型只由 syncSpeechForeground 统一按 phase 推导。
+            // 这里不要再直接调 stop()：录音结束会立刻进入 RECOGNIZING，
+            // 先退前台再提升等于主动制造一次"后台启动前台服务"的竞价窗口，
+            // 而 Android 15 正是在这个窗口拒绝麦克风。
+            beforeCapture = { syncSpeechForeground(EtaSpeechPhase.LISTENING) },
+            afterCapture = { syncSpeechForeground(EtaSpeechPhase.RECOGNIZING) },
             onResult = { text ->
                 speechState = EtaSpeechState()
                 submitPromptInternal(text, fromSpeech = true)

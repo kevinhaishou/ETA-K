@@ -124,8 +124,11 @@ internal class SpeechInputController(
                     var recording: Job? = null
                     val begin = {
                         if (recording == null) {
-                            beforeCapture()
+                            // 先置位再提升前台：beforeCapture() 抛错时 finally/释放路径
+                            // 也要能走到 afterCapture()，否则外部会以为自己仍在前台，
+                            // 后续同类型提升被短路，麦克风始终拿不到。
                             capturing = true
+                            beforeCapture()
                             recording = launch {
                                 try {
                                     audio.record(
