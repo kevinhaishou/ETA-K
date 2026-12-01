@@ -57,6 +57,7 @@
     <application
         android:name=".EtaApp"
         android:allowBackup="false"
+        android:profileableByShell="true"
         android:description="@string/xposed_description"
         android:enableOnBackInvokedCallback="true"
         android:hasCode="true"
