@@ -77,3 +77,16 @@
 # Cannot find implementation for ... EtaDatabase. EtaDatabase_Impl does not exist.
 -keep class io.github.mangi.eta.data.db.** { *; }
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# ── 本机离线识别的 JNA / Vosk 保留规则 ───────────────────────────────────────
+# vosk-android 通过 JNA 绑定 libvosk，JNA 在运行时用反射读取 com.sun.jna.Pointer.peer
+# 的字段 ID。R8 混淆该字段后，原生侧拿不到 field ID，实测抛：
+#   UnsatisfiedLinkError: Can't obtain peer field ID for class com.sun.jna.Pointer
+# 表现为「本机模型加载失败」（session-error=CONFIGURATION），语音点击后立刻报错。
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
+# org.vosk 的 JNI 方法与类名字符串由原生库反向查找，同样不能混淆或裁剪。
+-keep class org.vosk.** { *; }
+-keepclassmembers class org.vosk.** { *; }
+-dontwarn org.vosk.**
