@@ -234,11 +234,24 @@ internal abstract class EtaDatabase : RoomDatabase() {
          * mmap 让读命中页表，cache_size 给足页缓存，busy_timeout 让并发写等锁而不是立刻失败。
          * 只在 onCreate/onOpen 执行，对已有库同样生效，不改 schema。
          */
+        /**
+         * 连接级 PRAGMA 调优。eta.db 已达数百 MB（历史消息与压缩检查点的分块占大头），
+         * 默认参数下每次按会话回溯消息都要走 pread 并反复解析 B-tree 页。
+         *
+         * 必须走 rawQuery：PRAGMA 在 Android 的 SQLiteDatabase 里被判定为查询语句，
+         * 用 execSQL 会抛 "Queries can be performed using SQLiteDatabase query or
+         * rawQuery methods only"，onOpen 里抛异常会直接把整个 App 崩掉（实测首页闪退）。
+         * 单条失败也不能影响数据库可用性，逐条 runCatching 兜住。
+         */
         private fun tuneConnection(database: androidx.sqlite.db.SupportSQLiteDatabase) {
-            database.execSQL("PRAGMA busy_timeout = 5000")
-            database.execSQL("PRAGMA temp_store = MEMORY")
-            database.execSQL("PRAGMA cache_size = -16384")
-            database.execSQL("PRAGMA mmap_size = 134217728")
+            listOf(
+                "PRAGMA busy_timeout = 5000",
+                "PRAGMA temp_store = MEMORY",
+                "PRAGMA cache_size = -16384",
+                "PRAGMA mmap_size = 134217728",
+            ).forEach { pragma ->
+                runCatching { database.query(pragma).use { it.moveToFirst() } }
+            }
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {
