@@ -430,6 +430,7 @@ private fun UserMessageBubble(
     val imagePreviewer = LocalChatImagePreviewer.current
     val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
     val canCopy = message.content.isNotBlank()
+    val quoteAuthor = stringResource(R.string.chat_quote_self_author)
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
@@ -481,7 +482,6 @@ private fun UserMessageBubble(
             val couiBubbleBg = (if (couiDark) Color(0xFF202634) else Color(0xFFEEF2FA)).copy(alpha = bubbleAlpha)
             val couiColors = CouiPageDefaults.themeColors()
             val destructiveColor = CouiTheme.colorScheme.error
-            val quoteAuthor = stringResource(R.string.chat_quote_self_author)
     val copyText = stringResource(R.string.ui_copy_4edd1d)
             val editText = stringResource(R.string.ui_edit_a7f814)
             val deleteText = stringResource(R.string.ui_delete_3755f5)
