@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -169,6 +169,40 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+      # 本机网络访问不到 Actions 产物所用的 Azure Blob 分片域名
+      # （productionresultssa*.blob.core.windows.net SSL 握手被中断），
+      # 但 git 通道可用。把 APK 推到 builds 分支，设备侧 git clone 即可取包。
+      - name: 推送 APK 到 builds 分支
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SRC="app/build/outputs/apk/release/Eta-v*.apk"
+          shopt -s nullglob
+          apks=($SRC)
+          shopt -u nullglob
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            echo "::warning::Release APK 数量异常（${#apks[@]}），跳过 builds 分支推送"
+            exit 0
+          fi
+          WORK="$(mktemp -d)"
+          git config --global user.name  "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --depth 1 --branch builds \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$WORK" 2>/dev/null \
+            || { mkdir -p "$WORK" && cd "$WORK" && git init -q && \
+                 git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" && \
+                 git checkout -q -b builds; }
+          cd "$WORK"
+          rm -f ./*.apk
+          cp "${apks[0]}" ./Eta-latest.apk
+          cp "${apks[0]}" "./Eta-${GITHUB_SHA::7}.apk"
+          printf '%s\n' "${GITHUB_SHA}" > COMMIT.txt
+          git add -A
+          git commit -q -m "build: ${GITHUB_SHA::7} release apk" || echo "无变更"
+          git push -q origin builds
+          echo "已推送 $(du -h ./Eta-latest.apk | cut -f1) 到 builds 分支"
 
   # 构建 job 持有签名 Secrets，写 Release 的权限单独放在这里，且只在发版标签上运行
   draft-release:
