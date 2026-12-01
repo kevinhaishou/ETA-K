@@ -481,7 +481,8 @@ private fun UserMessageBubble(
             val couiBubbleBg = (if (couiDark) Color(0xFF202634) else Color(0xFFEEF2FA)).copy(alpha = bubbleAlpha)
             val couiColors = CouiPageDefaults.themeColors()
             val destructiveColor = CouiTheme.colorScheme.error
-            val copyText = stringResource(R.string.ui_copy_4edd1d)
+            val quoteAuthor = stringResource(R.string.chat_quote_self_author)
+    val copyText = stringResource(R.string.ui_copy_4edd1d)
             val editText = stringResource(R.string.ui_edit_a7f814)
             val deleteText = stringResource(R.string.ui_delete_3755f5)
             val quoteText = stringResource(R.string.chat_quote_action)
@@ -578,7 +579,7 @@ private fun UserMessageBubble(
                             3 -> {
                                 QuoteDraft.set(
                                     messageId = message.id,
-                                    author = stringResource(R.string.chat_quote_self_author),
+                                    author = quoteAuthor,
                                     content = message.content,
                                 )
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -614,7 +615,7 @@ private fun UserMessageBubble(
                                 onClick = {
                                     QuoteDraft.set(
                                         messageId = message.id,
-                                        author = stringResource(R.string.chat_quote_self_author),
+                                        author = quoteAuthor,
                                         content = message.content,
                                     )
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -1056,6 +1057,8 @@ private fun AgentMessageBlock(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var copied by remember(message.id) { mutableStateOf(false) }
+    val quoteAssistantAuthor = stringResource(R.string.chat_quote_assistant_author)
+    val quoteLabel = stringResource(R.string.chat_quote_action)
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
         retainedStreamingState?.attachContent()
@@ -1175,14 +1178,14 @@ private fun AgentMessageBlock(
                     },
                     tint = if (copied) MiuixTheme.colorScheme.primary else null,
                 )
-                TooltipBox(text = stringResource(R.string.chat_quote_action)) {
+                TooltipBox(text = quoteLabel) {
                     AnswerActionButton(
                         icon = ChatActionIcons.Quote,
-                        contentDescription = stringResource(R.string.chat_quote_action),
+                        contentDescription = quoteLabel,
                         onClick = {
                             QuoteDraft.set(
                                 messageId = message.id,
-                                author = stringResource(R.string.chat_quote_assistant_author),
+                                author = quoteAssistantAuthor,
                                 content = message.content,
                             )
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
