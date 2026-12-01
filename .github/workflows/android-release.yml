@@ -178,7 +178,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          SRC="app/build/outputs/apk/release/Eta-v*.apk"
+          # 先解析成绝对路径：后面会 cd 进临时仓库，相对路径会失效
+          SRC="$(pwd)/app/build/outputs/apk/release/Eta-v*.apk"
           shopt -s nullglob
           apks=($SRC)
           shopt -u nullglob
@@ -186,6 +187,7 @@ jobs:
             echo "::warning::Release APK 数量异常（${#apks[@]}），跳过 builds 分支推送"
             exit 0
           fi
+          APK="${apks[0]}"
           WORK="$(mktemp -d)"
           git config --global user.name  "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -196,8 +198,8 @@ jobs:
                  git checkout -q -b builds; }
           cd "$WORK"
           rm -f ./*.apk
-          cp "${apks[0]}" ./Eta-latest.apk
-          cp "${apks[0]}" "./Eta-${GITHUB_SHA::7}.apk"
+          cp "$APK" ./Eta-latest.apk
+          cp "$APK" "./Eta-${GITHUB_SHA::7}.apk"
           printf '%s\n' "${GITHUB_SHA}" > COMMIT.txt
           git add -A
           git commit -q -m "build: ${GITHUB_SHA::7} release apk" || echo "无变更"
