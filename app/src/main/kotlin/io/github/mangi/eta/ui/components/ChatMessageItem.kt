@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -105,6 +106,7 @@ import io.github.mangi.eta.customization.LocalChatBackgroundActive
 import io.github.mangi.eta.customization.LocalSidebarAlpha
 import io.github.mangi.eta.ui.components.coui.CouiMenu
 import io.github.mangi.eta.ui.components.coui.CouiMenuItem
+import io.github.mangi.eta.ui.app.QuoteDraft
 import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
 import io.github.mangi.eta.ui.components.coui.couiButtonFeedback
 import io.github.mangi.eta.ui.components.coui.couiMenuAnchor
@@ -482,11 +484,13 @@ private fun UserMessageBubble(
             val copyText = stringResource(R.string.ui_copy_4edd1d)
             val editText = stringResource(R.string.ui_edit_a7f814)
             val deleteText = stringResource(R.string.ui_delete_3755f5)
-            val menuItems = remember(canCopy, copyText, editText, deleteText, destructiveColor) {
+            val quoteText = stringResource(R.string.chat_quote_action)
+            val menuItems = remember(canCopy, copyText, editText, deleteText, quoteText, destructiveColor) {
                 buildList {
                     if (canCopy) {
                         add(CouiMenuItem(value = 0, text = copyText, icon = Icons.Rounded.ContentCopy))
                     }
+                    add(CouiMenuItem(value = 3, text = quoteText, icon = Icons.Rounded.FormatQuote))
                     add(CouiMenuItem(value = 1, text = editText, icon = Icons.Rounded.Edit))
                     add(
                         CouiMenuItem(
@@ -571,6 +575,14 @@ private fun UserMessageBubble(
                             }
                             1 -> onEdit()
                             2 -> onDelete()
+                            3 -> {
+                                QuoteDraft.set(
+                                    messageId = message.id,
+                                    author = stringResource(R.string.chat_quote_self_author),
+                                    content = message.content,
+                                )
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
                         }
                     },
                     anchor = couiAnchor,
@@ -596,6 +608,19 @@ private fun UserMessageBubble(
                                     },
                                 )
                             }
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.FormatQuote,
+                                label = stringResource(R.string.chat_quote_action),
+                                onClick = {
+                                    QuoteDraft.set(
+                                        messageId = message.id,
+                                        author = stringResource(R.string.chat_quote_self_author),
+                                        content = message.content,
+                                    )
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    tooltipState.dismiss()
+                                },
+                            )
                             MessageTooltipAction(
                                 icon = Icons.Rounded.Edit,
                                 label = stringResource(R.string.ui_edit_a7f814),
@@ -1150,6 +1175,20 @@ private fun AgentMessageBlock(
                     },
                     tint = if (copied) MiuixTheme.colorScheme.primary else null,
                 )
+                TooltipBox(text = stringResource(R.string.chat_quote_action)) {
+                    AnswerActionButton(
+                        icon = ChatActionIcons.Quote,
+                        contentDescription = stringResource(R.string.chat_quote_action),
+                        onClick = {
+                            QuoteDraft.set(
+                                messageId = message.id,
+                                author = stringResource(R.string.chat_quote_assistant_author),
+                                content = message.content,
+                            )
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        },
+                    )
+                }
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
                 if (showMessageActions) {
                     if (message.characterEditable) {

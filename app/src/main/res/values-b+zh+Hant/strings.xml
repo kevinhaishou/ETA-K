@@ -1473,4 +1473,8 @@
   <string name="appearance_interface_scale_dialog_title">介面縮放</string>
   <string name="appearance_interface_scale_dialog_summary">請輸入 80 至 110 之間的整數</string>
   <string name="appearance_interface_scale_input_label">百分比</string>
+  <string name="chat_quote_action">引用</string>
+  <string name="chat_quote_self_author">我</string>
+  <string name="chat_quote_assistant_author">引用</string>
+  <string name="chat_quote_remove">取消引用</string>
 </resources>

@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +104,8 @@ import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.app.QuoteDraft
+import io.github.mangi.eta.ui.app.QuotedMessage
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -184,6 +187,7 @@ internal fun AgentChatInputBar(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
+    val quoted = QuoteDraft.current
     val focusRequester = remember { FocusRequester() }
     val textFieldState = rememberTextFieldState(initialText = input)
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsState(initial = null)
@@ -204,7 +208,9 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(toSubmit)
+            val merged = QuoteDraft.current?.compose(toSubmit) ?: toSubmit
+            QuoteDraft.clear()
+            onSubmit(merged)
         },
         onResult = { recognized ->
             textFieldState.edit {
@@ -227,7 +233,8 @@ internal fun AgentChatInputBar(
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
     val canSend = textFieldState.text.isNotBlank() ||
         pendingImages.isNotEmpty() ||
-        pendingFileReferences.isNotEmpty()
+        pendingFileReferences.isNotEmpty() ||
+        QuoteDraft.current != null
 
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
@@ -249,6 +256,28 @@ internal fun AgentChatInputBar(
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+
+        // 引用条：长按消息选「引用」后显示在被引用内容上方，可一键取消。
+        AnimatedVisibility(
+            visible = quoted != null,
+            enter = fadeIn(tween(140)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+        ) {
+            quoted?.let { quotedMessage ->
+                QuoteStrip(
+                    quoted = quotedMessage,
+                    onRemove = { QuoteDraft.clear() },
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
             enter = fadeIn(tween(160)) + expandVertically(
@@ -573,12 +602,15 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = textFieldState.text.toString()
+                                val merged = QuoteDraft.current?.compose(
+                                    textFieldState.text.toString(),
+                                ) ?: textFieldState.text.toString()
                                 textFieldState.clearText()
+                                QuoteDraft.clear()
                                 if (interrupt) {
-                                    onInterruptAndSubmit(submittedText)
+                                    onInterruptAndSubmit(merged)
                                 } else {
-                                    onSubmit(submittedText)
+                                    onSubmit(merged)
                                 }
                             }
                         }
@@ -1014,3 +1046,69 @@ private fun PendingImageStrip(
 }
 
 private const val PendingImagesGroupKey = "pending_images_strip"
+
+/**
+ * 引用条：显示当前待发送引用的一条消息摘要，带取消按钮。
+ *
+ * 只影响输入上下文，不写入历史；点发送时由 [io.github.mangi.eta.ui.app.QuoteDraft.compose]
+ * 拼成 `> 引用「作者」：…` 的引用块放在正文前面。
+ */
+@Composable
+private fun QuoteStrip(
+    quoted: QuotedMessage,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
+    val shape = RoundedCornerShape(12.dp)
+    val container = if (isCoui) {
+        CouiTheme.colorScheme.container12
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(container, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = ChatActionIcons.Quote,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MiuixTheme.colorScheme.primary,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = quoted.author,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+            Text(
+                text = quoted.snippet,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ChatActionIcons.Trash,
+                contentDescription = stringResource(R.string.chat_quote_remove),
+                modifier = Modifier.size(15.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}

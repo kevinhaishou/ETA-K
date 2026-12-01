@@ -1596,4 +1596,8 @@
   <string name="appearance_interface_scale_dialog_title">Interface scale</string>
   <string name="appearance_interface_scale_dialog_summary">Enter an integer from 80 to 110</string>
   <string name="appearance_interface_scale_input_label">Percentage</string>
+  <string name="chat_quote_action">Quote</string>
+  <string name="chat_quote_self_author">You</string>
+  <string name="chat_quote_assistant_author">Quote</string>
+  <string name="chat_quote_remove">Remove quote</string>
 </resources>

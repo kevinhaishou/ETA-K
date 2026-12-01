@@ -15,6 +15,29 @@ import androidx.compose.ui.unit.dp
 internal object ChatActionIcons {
     private const val STROKE = 1.35f
 
+    /** 引用：两条平行的引号笔画，与正文左对齐的操作行同一线宽。 */
+    val Quote: ImageVector by lazy {
+        icon("ChatQuote") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = STROKE,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // 左侧引号
+                moveTo(3.2f, 5.2f)
+                horizontalLineTo(7.4f)
+                verticalLineTo(9.4f)
+                quadTo(7.4f, 12.0f, 4.2f, 12.6f)
+                // 右侧引号
+                moveTo(9.6f, 5.2f)
+                horizontalLineTo(13.8f)
+                verticalLineTo(9.4f)
+                quadTo(13.8f, 12.0f, 10.6f, 12.6f)
+            }
+        }
+    }
+
     val Copy: ImageVector by lazy {
         icon("ChatCopy") {
             // 前景圆角方框
