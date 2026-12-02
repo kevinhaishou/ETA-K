@@ -3,6 +3,8 @@ package io.github.mangi.eta.ui.components.coui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import io.github.mangi.eta.customization.LocalChatBackgroundActive
+import io.github.mangi.eta.customization.LocalSidebarAlpha
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -53,11 +55,23 @@ internal object CouiPageDefaults {
     val categoryTopSpacing = 12.dp
     val shape: Shape = SquircleShape(24.dp)
 
+    /**
+     * 壁纸模式下的卡片透明度。
+     *
+     * 有自定义壁纸时卡片若仍用不透明 cardBackground，会在壁纸上压出一块块
+     * 深色方块；这里跟随侧栏透明度降到近乎全透明，只留一点点底保证文字可读。
+     */
     @Composable
     fun themeColors(): CouiPageColors = COUITheme.colorScheme.let {
+        val wallpaperActive = LocalChatBackgroundActive.current
+        val cardAlpha = if (wallpaperActive) {
+            LocalSidebarAlpha.current.coerceIn(0.06f, 0.92f)
+        } else {
+            1f
+        }
         CouiPageColors(
             background = it.backgroundWithCard,
-            card = it.cardBackground,
+            card = it.cardBackground.copy(alpha = cardAlpha),
             title = it.labelPrimary,
             summary = it.labelSecondary,
             disabled = it.disabledNeutral,
