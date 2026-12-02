@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.skill.DshSkillCatalog
+import io.github.mangi.eta.agent.skill.DshSkillEntry
 import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.skill.SkillInstallResult
@@ -51,7 +52,7 @@ internal class SkillMarketStore(
         if (state.entries.isNotEmpty()) return
         state = state.copy(isLoading = true, loadError = null)
         scope.launch(Dispatchers.IO) {
-            val entries = DshSkillCatalog.loadBundled(appContext).toUi()
+            val entries = DshSkillCatalog.loadBundled(appContext).toMarketUi()
             state = state.copy(
                 isLoading = false,
                 entries = entries,
@@ -69,7 +70,7 @@ internal class SkillMarketStore(
         loadedOnce = true
         state = state.copy(isLoading = true, loadError = null)
         scope.launch(Dispatchers.IO) {
-            val entries = DshSkillCatalog.loadBundled(appContext).toUi()
+            val entries = DshSkillCatalog.loadBundled(appContext).toMarketUi()
             state = state.copy(
                 isLoading = false,
                 entries = entries,
@@ -80,6 +81,19 @@ internal class SkillMarketStore(
                 },
             )
         }
+    }
+
+    /**
+     * 转成 UI 模型。刻意不叫 toUi()：项目里已有 AgentTokenUsage.toUi()，
+     * 同名扩展会在调用点按接收者类型竞争，导致解析到别的函数。
+     */
+    private fun List<DshSkillEntry>.toMarketUi(): List<DshSkillItemUi> = map { entry ->
+        DshSkillItemUi(
+            name = entry.name,
+            repository = entry.repository,
+            description = entry.description,
+            version = entry.version,
+        )
     }
 
     fun updateQuery(value: String) {
