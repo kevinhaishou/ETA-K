@@ -58,7 +58,9 @@ internal fun SkillMarketScreen(
             onBack = onBack,
             modifier = modifier,
         ) {
-            MarketBody(state, onRetry, onInstall)
+            item(key = "market-body") {
+                MarketBody(state, onRetry, onInstall)
+            }
         }
     }
 }
