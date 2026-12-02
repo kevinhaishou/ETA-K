@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
         var contentReady = false
         installStartupSplash { contentReady }
         enableEdgeToEdge()
+        // 必须在 enableEdgeToEdge 之后：它会重写 window 属性。
+        applyPreferredRefreshRate()
         launchRequests = MainActivityLaunchRequests.restore(savedInstanceState, intent)
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
@@ -205,5 +207,26 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_ARCHIVED_CONVERSATION = "io.github.kevinhaishou.etak.action.OPEN_ARCHIVED_CONVERSATION"
         const val EXTRA_HANDOFF_SOURCE = "io.github.kevinhaishou.etak.extra.HANDOFF_SOURCE"
         const val EXTRA_CONVERSATION_KEY = "io.github.kevinhaishou.etak.extra.CONVERSATION_KEY"
+
+        /**
+         * 本应用窗口的刷新率上限。
+         *
+         * 聊天界面绝大多数时间是静态文本，屏幕却按系统全局设置跑满高刷。
+         * 把窗口帧率压到 60Hz：滚动仍然跟手，但静态阅读时 GPU/显示链路
+         * 的刷新次数减半，直接省电。只作用于本应用窗口，不改系统设置。
+         */
+        private const val PREFERRED_REFRESH_RATE = 60f
+    }
+
+    /**
+     * 只对本 Activity 的窗口声明刷新率偏好，不影响系统全局设置。
+     * 设备不支持该帧率时系统会自动回落到最接近的一档。
+     */
+    private fun applyPreferredRefreshRate() {
+        runCatching {
+            window.attributes = window.attributes.apply {
+                preferredRefreshRate = PREFERRED_REFRESH_RATE
+            }
+        }
     }
 }
