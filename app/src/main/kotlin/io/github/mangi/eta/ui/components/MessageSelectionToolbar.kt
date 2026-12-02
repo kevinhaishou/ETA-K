@@ -124,7 +124,7 @@ internal fun MessageSelectionToolbar(
                                 playback.speak(messageId, selected ?: messageText)
                             }
                         }
-                        ToolbarItem("追问") {
+                        ToolbarItem("引用") {
                             val selected = selectionText()
                             toolbar.hide()
                             onQuote(selected)

@@ -441,15 +441,27 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            SelectionContainer {
-                Text(
-                    text = visiblePrompt.request,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        lineHeight = 23.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
+            MessageSelectionToolbar(
+                messageText = visiblePrompt.request,
+                messageId = message.id,
+                onQuote = { selected ->
+                    QuoteDraft.set(
+                        messageId = message.id,
+                        author = quoteAuthor,
+                        content = selected ?: visiblePrompt.request,
+                    )
+                },
+            ) {
+                SelectionContainer {
+                    Text(
+                        text = visiblePrompt.request,
+                        style = MiuixTheme.textStyles.body1.copy(
+                            lineHeight = 23.sp,
+                            lineHeightStyle = EditorialLineHeightStyle,
+                        ),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
         if (message.isEdited) {
@@ -1120,25 +1132,49 @@ private fun AgentMessageBlock(
                 )
             }
             message.renderMarkdown -> {
-                SelectionContainer {
-                    StaticMarkdown(
-                        content = message.content,
-                        tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                MessageSelectionToolbar(
+                    messageText = message.content,
+                    messageId = message.id,
+                    onQuote = { selected ->
+                        QuoteDraft.set(
+                            messageId = message.id,
+                            author = quoteAssistantAuthor,
+                            content = selected ?: message.content,
+                        )
+                    },
+                ) {
+                    SelectionContainer {
+                        StaticMarkdown(
+                            content = message.content,
+                            tone = MarkdownTone.Answer,
+                            parsed = completedDocument,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
             message.content.isNotBlank() -> {
-                SelectionContainer {
-                    Text(
-                        text = message.content,
-                        style = MiuixTheme.textStyles.body1.copy(
-                            lineHeight = 25.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                MessageSelectionToolbar(
+                    messageText = message.content,
+                    messageId = message.id,
+                    onQuote = { selected ->
+                        QuoteDraft.set(
+                            messageId = message.id,
+                            author = quoteAssistantAuthor,
+                            content = selected ?: message.content,
+                        )
+                    },
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = message.content,
+                            style = MiuixTheme.textStyles.body1.copy(
+                                lineHeight = 25.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
