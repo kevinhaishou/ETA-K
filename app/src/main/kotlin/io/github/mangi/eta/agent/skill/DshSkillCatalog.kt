@@ -1,10 +1,12 @@
 package io.github.mangi.eta.agent.skill
 
-import io.github.mangi.eta.core.AppStrings
+import android.content.Context
 import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** dsh（DeepSeek Harness）插件索引里的一个 skill 条目。 */
@@ -16,17 +18,30 @@ internal data class DshSkillEntry(
 )
 
 /**
- * 拉取 dsh 插件目录，只保留 category=skill 的条目。
+ * dsh 技能目录。
  *
- * 索引是 format 1 的 JSON，单个文件约 6MB，包含 7000+ 插件。
- * 这里只取技能类（229 个左右），其余 UI/模型/工具类插件需要 Node 运行时，装不了。
+ * 默认读随包内置的 assets/dsh_skills.json（231 条，73KB）——秒开、离线可用。
+ * 内置数据来自 cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json 的
+ * category=skill 子集；完整索引 6MB、7000+ 条目，用 org.json 全量解析在手机上
+ * 又慢又容易失败，不适合每次打开页面都拉。
+ *
+ * [loadRemote] 保留联网刷新路径：索引更新后用它可以拿到新条目，但页面的
+ * 首屏永远先给内置数据。
  */
 internal object DshSkillCatalog {
+    private const val ASSET_NAME = "dsh_skills.json"
     private const val INDEX_URL = "https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json"
     private const val MAX_BYTES = 24L * 1024 * 1024
     private const val TIMEOUT_SECONDS = 60L
 
-    fun load(client: OkHttpClient): List<DshSkillEntry> {
+    /** 读内置目录。失败返回空列表，不抛异常。 */
+    fun loadBundled(context: Context): List<DshSkillEntry> = runCatching {
+        val json = context.assets.open(ASSET_NAME).use { it.readBytes().decodeToString() }
+        parseBundled(json)
+    }.getOrDefault(emptyList())
+
+    /** 联网拉完整索引并筛出 skill 类。 */
+    fun loadRemote(client: OkHttpClient): List<DshSkillEntry> {
         val request = Request.Builder().url(INDEX_URL).get().build()
         val json = client.newBuilder()
             .callTimeout(TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
@@ -49,21 +64,34 @@ internal object DshSkillCatalog {
                         AppStrings.get(R.string.skills_market_load_failed_generic, "插件目录为空"),
                     )
                 }
-                val body = responseBody
-                val length = body.contentLength()
-                if (length > MAX_BYTES) {
+                if (responseBody.contentLength() > MAX_BYTES) {
                     throw IOException(
                         AppStrings.get(R.string.skills_market_too_large, "插件目录过大"),
                     )
                 }
-                body.string()
+                responseBody.string()
             }
-        return parse(json)
+        return parseRemote(json)
     }
 
-    private fun parse(json: String): List<DshSkillEntry> {
-        val root = JSONObject(json)
-        val plugins = root.optJSONArray("plugins") ?: return emptyList()
+    private fun parseBundled(json: String): List<DshSkillEntry> {
+        val array = JSONArray(json)
+        val result = ArrayList<DshSkillEntry>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val repository = item.optString("repo").takeIf { it.isNotBlank() } ?: continue
+            result += DshSkillEntry(
+                name = item.optString("name").ifBlank { repository.substringAfterLast('/') },
+                repository = repository,
+                description = item.optString("desc"),
+                version = item.optString("ver").takeIf { it.isNotBlank() },
+            )
+        }
+        return result
+    }
+
+    private fun parseRemote(json: String): List<DshSkillEntry> {
+        val plugins = JSONObject(json).optJSONArray("plugins") ?: return emptyList()
         val result = ArrayList<DshSkillEntry>(plugins.length() / 8)
         for (index in 0 until plugins.length()) {
             val plugin = plugins.optJSONObject(index) ?: continue
@@ -93,10 +121,10 @@ internal object DshSkillCatalog {
     private fun String.toGitHubSlug(): String? {
         val trimmed = trim().trimEnd('/')
         if (trimmed.isEmpty()) return null
-        val withoutScheme = trimmed
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
+        var withoutScheme = trimmed
+        for (prefix in listOf("https://", "http://", "www.")) {
+            if (withoutScheme.startsWith(prefix)) withoutScheme = withoutScheme.removePrefix(prefix)
+        }
         val parts = withoutScheme.split('/')
         if (parts.size < 3) return null
         if (!parts[0].equals("github.com", ignoreCase = true)) return null

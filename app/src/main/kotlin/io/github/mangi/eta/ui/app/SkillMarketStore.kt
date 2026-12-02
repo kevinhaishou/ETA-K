@@ -18,7 +18,6 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 
 /**
  * 技能市场：浏览 dsh 插件目录里的 skill 条目并一键安装。
@@ -32,41 +31,54 @@ internal class SkillMarketStore(
     private val scope: CoroutineScope,
 ) {
     private val appContext = context.applicationContext
-    private val client = OkHttpClient()
+    private val client = okhttp3.OkHttpClient()
 
     var state by mutableStateOf(AgentSkillMarketUiState())
         private set
 
     private var loadedOnce = false
 
+    /**
+     * 只用随包内置的目录（231 条，73KB）。
+     *
+     * 不去拉 6MB 的完整索引：那个文件用 org.json 全量解析在手机上很慢，
+     * 首屏会长时间空白，而且解析稍有不慎就整页失败。内置数据秒开、可离线，
+     * 需要新条目时随版本更新即可。
+     */
     fun loadIfNeeded() {
-        if (loadedOnce || state.isLoading) return
-        load()
+        if (loadedOnce) return
+        loadedOnce = true
+        if (state.entries.isNotEmpty()) return
+        state = state.copy(isLoading = true, loadError = null)
+        scope.launch(Dispatchers.IO) {
+            val entries = DshSkillCatalog.loadBundled(appContext).toUi()
+            state = state.copy(
+                isLoading = false,
+                entries = entries,
+                loadError = if (entries.isEmpty()) {
+                    appContext.getString(R.string.skills_market_load_failed_generic)
+                } else {
+                    null
+                },
+            )
+        }
     }
 
     fun load() {
         if (state.isLoading) return
+        loadedOnce = true
         state = state.copy(isLoading = true, loadError = null)
         scope.launch(Dispatchers.IO) {
-            runCatching {
-                DshSkillCatalog.load(client).map { entry ->
-                    DshSkillItemUi(
-                        name = entry.name,
-                        repository = entry.repository,
-                        description = entry.description,
-                        version = entry.version,
-                    )
-                }
-            }.onSuccess { entries ->
-                loadedOnce = true
-                state = state.copy(isLoading = false, entries = entries, loadError = null)
-            }.onFailure { error ->
-                state = state.copy(
-                    isLoading = false,
-                    loadError = error.message
-                        ?: appContext.getString(R.string.skills_market_load_failed_generic),
-                )
-            }
+            val entries = DshSkillCatalog.loadBundled(appContext).toUi()
+            state = state.copy(
+                isLoading = false,
+                entries = entries,
+                loadError = if (entries.isEmpty()) {
+                    appContext.getString(R.string.skills_market_load_failed_generic)
+                } else {
+                    null
+                },
+            )
         }
     }
 
