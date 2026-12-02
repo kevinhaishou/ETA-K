@@ -7,16 +7,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
+import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.skill.SkillInstallResult
+import io.github.mangi.eta.agent.skill.SkillPackageInstaller
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.ui.model.AgentSkillsUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.SkillNoticeUi
 import io.github.mangi.eta.ui.model.SkillReplacementUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
 /** Skills 管理页状态：列表、开关、删除与本地 ZIP 安装的二次确认流程。 */
 internal class AgentSkillsStore(
@@ -129,6 +135,90 @@ internal class AgentSkillsStore(
                 )
             }
             refreshSkills()
+        }
+    }
+
+    /**
+     * 从 GitHub 仓库安装技能（dsh 生态的 skill 插件也是同一套 SKILL.md 格式）。
+     *
+     * 流程：解析仓库 → 列出仓库内所有 SKILL.md 候选 → 逐个下载整仓 ZIP →
+     * 交给 SkillPackageInstaller.installRepositoryZip 落盘。
+     * 与 agent 工具 skills_install_from_github 走的是同一套内核。
+     */
+    fun installFromGitHub(repository: String) {
+        if (skillsState.isImporting || skillsState.busySkillId != null) return
+        val input = repository.trim()
+        if (input.isBlank()) {
+            skillsState = skillsState.copy(
+                notice = newSkillNotice(
+                    title = appContext.getString(R.string.skills_github_install_title),
+                    message = appContext.getString(R.string.skills_github_install_empty),
+                    isError = true,
+                ),
+            )
+            return
+        }
+        skillsState = skillsState.copy(isImporting = true)
+        scope.launch(Dispatchers.IO) {
+            var failure: SkillNoticeUi? = null
+            var installedCount = 0
+            runCatching {
+                val repo = GitHubSkillRepositoryParser.parse(input)
+                val source = PublicGitHubSkillSource(
+                    appContext.cacheDir,
+                    OkHttpClient(),
+                )
+                try {
+                    val inspection = source.inspect(repo)
+                    val paths = inspection.candidates.map { it.path }
+                    if (paths.isEmpty()) {
+                        throw IllegalStateException(
+                            appContext.getString(R.string.skills_github_install_no_skill),
+                        )
+                    }
+                    val indexService = SkillRuntime.createIndexService(appContext)
+                    val installer = SkillPackageInstaller(
+                        skillsRoot = File(
+                            SkillRuntime.skillsRoot(appContext).absolutePath,
+                        ),
+                        indexService = indexService,
+                    )
+                    source.downloadArchive(repo).use { archive ->
+                        when (
+                            val result = installer.installRepositoryZip(
+                                openStream = { archive.file.inputStream() },
+                                selectedPaths = paths,
+                            )
+                        ) {
+                            is SkillInstallResult.Success -> installedCount = result.installed.size
+                            is SkillInstallResult.Failure -> throw IllegalStateException(result.error.message)
+                            is SkillInstallResult.Conflict -> throw IllegalStateException(
+                                appContext.getString(R.string.skills_github_install_conflict),
+                            )
+                        }
+                    }
+                } finally {
+                    runCatching { source.close() }
+                }
+            }.onFailure { error ->
+                failure = newSkillNotice(
+                    title = appContext.getString(R.string.skills_github_install_failed),
+                    message = error.message
+                        ?: appContext.getString(R.string.skills_github_install_failed_generic),
+                    isError = true,
+                )
+            }
+            skillsState = skillsState.copy(isImporting = false, notice = failure)
+            if (failure == null) {
+                refreshSkills()
+                skillsState = skillsState.copy(
+                    notice = newSkillNotice(
+                        title = appContext.getString(R.string.skills_github_install_title),
+                        message = appContext.getString(R.string.skills_github_install_ok, installedCount),
+                        isError = false,
+                    ),
+                )
+            }
         }
     }
 

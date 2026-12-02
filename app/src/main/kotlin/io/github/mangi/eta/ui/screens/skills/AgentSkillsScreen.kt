@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.GitHubSkillImportEntry
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.MiuixDialogActions
 import io.github.mangi.eta.ui.components.MiuixScaffoldPage
@@ -133,6 +134,15 @@ fun AgentSkillsScreen(
                 },
             ) {
                 CouiPreferenceGroup(title = stringResource(R.string.ui_install_087db6)) {
+                    item {
+                        GitHubSkillImportEntry(
+                            enabled = !operationPending,
+                            onInstall = { repo ->
+                                onAction(AgentSkillsAction.InstallFromGitHub(repo))
+                            },
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                     item {
                         CouiPreference(
                             title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
@@ -313,6 +323,13 @@ fun AgentSkillsScreen(
                             .padding(horizontal = 12.dp)
                             .padding(bottom = 12.dp),
                     ) {
+                        GitHubSkillImportEntry(
+                            enabled = !operationPending,
+                            onInstall = { repo ->
+                                onAction(AgentSkillsAction.InstallFromGitHub(repo))
+                            },
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
                         ArrowPreference(
                             title = if (state.isImporting) stringResource(R.string.skills_checking_package) else stringResource(R.string.skills_import_zip),
                             summary = if (state.isImporting) {

@@ -1581,4 +1581,14 @@
   <string name="chat_quote_self_author">我</string>
   <string name="chat_quote_assistant_author">引用</string>
   <string name="chat_quote_remove">取消引用</string>
+  <string name="skills_github_section">从 GitHub 添加</string>
+  <string name="skills_github_hint">owner/repo，或粘贴仓库链接</string>
+  <string name="skills_github_add">添加</string>
+  <string name="skills_github_install_title">GitHub 技能</string>
+  <string name="skills_github_install_empty">请先输入仓库，例如 7starsseeker/dsh-fact-check</string>
+  <string name="skills_github_install_no_skill">该仓库里没有 SKILL.md</string>
+  <string name="skills_github_install_failed">安装失败</string>
+  <string name="skills_github_install_failed_generic">无法安装该仓库，请检查地址与网络后重试。</string>
+  <string name="skills_github_install_conflict">已存在同名技能，请先删除再试。</string>
+  <string name="skills_github_install_ok">已安装 %1$d 个技能</string>
 </resources>

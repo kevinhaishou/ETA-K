@@ -1600,4 +1600,16 @@
   <string name="chat_quote_self_author">You</string>
   <string name="chat_quote_assistant_author">Quote</string>
   <string name="chat_quote_remove">Remove quote</string>
+
+  <!-- dsh / GitHub 技能安装 -->
+  <string name="skills_github_section">Add from GitHub</string>
+  <string name="skills_github_hint">owner/repo，或粘贴仓库链接</string>
+  <string name="skills_github_add">Add</string>
+  <string name="skills_github_install_title">GitHub skill</string>
+  <string name="skills_github_install_empty">Enter a repository first, for example 7starsseeker/dsh-fact-check</string>
+  <string name="skills_github_install_no_skill">No SKILL.md found in this repository</string>
+  <string name="skills_github_install_failed">Install failed</string>
+  <string name="skills_github_install_failed_generic">Could not install this repository. Check the address and network, then retry.</string>
+  <string name="skills_github_install_conflict">A skill with the same name already exists. Delete it first, then retry.</string>
+  <string name="skills_github_install_ok">Installed %1$d skill(s)</string>
 </resources>

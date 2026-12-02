@@ -676,6 +676,7 @@ fun AgentAppRoot(
                             when (action) {
                                 AgentSkillsAction.NavigateBack -> popRoute()
                                 is AgentSkillsAction.ImportZip -> skills.importSkillZip(action.uri)
+                                is AgentSkillsAction.InstallFromGitHub -> skills.installFromGitHub(action.repository)
                                 AgentSkillsAction.ConfirmZipReplacement -> skills.confirmSkillZipReplacement()
                                 AgentSkillsAction.CancelZipReplacement -> skills.cancelSkillZipReplacement()
                                 AgentSkillsAction.DismissNotice -> skills.dismissSkillNotice()
