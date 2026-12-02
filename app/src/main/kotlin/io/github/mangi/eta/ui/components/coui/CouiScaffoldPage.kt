@@ -34,6 +34,7 @@ import io.github.mangi.eta.ui.components.rememberWallpaperBitmap
 import io.github.mangi.eta.ui.components.drawWallpaperBitmap
 import io.github.mangi.eta.customization.LocalChatBackgroundActive
 import io.github.mangi.eta.customization.CustomizationStore
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
