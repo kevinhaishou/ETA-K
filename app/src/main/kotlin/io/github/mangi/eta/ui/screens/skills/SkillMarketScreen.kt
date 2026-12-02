@@ -102,24 +102,26 @@ private fun MarketBody(
     }
     CouiPreferenceGroup(title = stringResource(R.string.skills_market_count, visible.size)) {
         visible.forEach { entry ->
-            val installing = state.installingRepository == entry.repository
-            val installed = entry.repository in state.installedRepositories
-            CouiPreference(
-                title = entry.name,
-                summary = entry.description.ifBlank { entry.repository },
-                value = when {
-                    installed -> stringResource(R.string.skills_market_installed)
-                    installing -> null
-                    else -> stringResource(R.string.skills_market_install)
-                },
-                enabled = !installed && !installing && state.installingRepository == null,
-                trailing = if (installing) {
-                    { InfiniteProgressIndicator(size = 18.dp) }
-                } else {
-                    null
-                },
-                onClick = if (installed) null else ({ onInstall(entry) }),
-            )
+            item(key = entry.repository) {
+                val installing = state.installingRepository == entry.repository
+                val installed = entry.repository in state.installedRepositories
+                CouiPreference(
+                    title = entry.name,
+                    summary = entry.description.ifBlank { entry.repository },
+                    value = when {
+                        installed -> stringResource(R.string.skills_market_installed)
+                        installing -> null
+                        else -> stringResource(R.string.skills_market_install)
+                    },
+                    enabled = !installed && !installing && state.installingRepository == null,
+                    trailing = if (installing) {
+                        { InfiniteProgressIndicator(size = 18.dp) }
+                    } else {
+                        null
+                    },
+                    onClick = if (installed) null else ({ onInstall(entry) }),
+                )
+            }
         }
     }
 }

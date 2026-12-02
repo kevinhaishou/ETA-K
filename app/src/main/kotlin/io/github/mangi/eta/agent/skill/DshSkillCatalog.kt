@@ -43,11 +43,13 @@ internal object DshSkillCatalog {
                         ),
                     )
                 }
-                val body = response.body ?: run {
+                val responseBody = response.body
+                if (responseBody == null) {
                     throw IOException(
                         AppStrings.get(R.string.skills_market_load_failed_generic, "插件目录为空"),
                     )
                 }
+                val body = responseBody
                 val length = body.contentLength()
                 if (length > MAX_BYTES) {
                     throw IOException(
