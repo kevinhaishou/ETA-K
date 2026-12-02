@@ -37,8 +37,8 @@ internal fun SkillMarketScreen(
     onInstall: (DshSkillItemUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (LocalUiStyle.current) {
-        AppearanceUiStyle.COUI -> CouiScaffoldPage(
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiScaffoldPage(
             title = stringResource(R.string.skills_market_title),
             onBack = onBack,
             modifier = modifier,
@@ -52,7 +52,8 @@ internal fun SkillMarketScreen(
             )
             MarketBody(state, onRetry, onInstall)
         }
-        else -> MiuixScaffoldPage(
+    } else {
+        MiuixScaffoldPage(
             title = stringResource(R.string.skills_market_title),
             onBack = onBack,
             modifier = modifier,

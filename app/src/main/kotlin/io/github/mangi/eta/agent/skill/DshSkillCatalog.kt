@@ -38,7 +38,7 @@ internal object DshSkillCatalog {
                     throw IOException(
                         AppStrings.get(
                             R.string.skills_market_load_failed,
-                            "无法读取插件目录（HTTP %1$d）",
+                            "无法读取插件目录（HTTP %1\$d）",
                             response.code,
                         ),
                     )
