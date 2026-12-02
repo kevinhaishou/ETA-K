@@ -100,9 +100,7 @@ internal object ProviderRepository {
                 ProviderSortMode.CREATED_DESC ->
                     allProviders().sortedByDescending { it.createdAt }
             }
-            dao().upsertProviders(sorted.mapIndexed { index, provider ->
-                provider.withSortOrder(index).toEntity()
-            })
+            dao().updateProviderSortOrders(sorted.map { it.id })
         }
     }
 
@@ -116,9 +114,7 @@ internal object ProviderRepository {
             val swapped = list.toMutableList()
             val item = swapped.removeAt(from)
             swapped.add(to, item)
-            dao().upsertProviders(swapped.mapIndexed { index, provider ->
-                provider.withSortOrder(index).toEntity()
-            })
+            dao().updateProviderSortOrders(swapped.map { it.id })
         }
     }
 

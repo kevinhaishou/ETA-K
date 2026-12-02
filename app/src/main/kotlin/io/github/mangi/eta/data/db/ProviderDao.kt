@@ -55,6 +55,21 @@ internal interface ProviderDao {
     @Update
     suspend fun updateProvider(provider: ProviderEntity): Int
 
+    /**
+     * 只改排序，不碰其他列。
+     *
+     * 不能用 upsertProviders 做排序：它走 @Insert(REPLACE)，而 SQLite 的 REPLACE
+     * 是「先 DELETE 再 INSERT」。provider_models 对 model_providers.id 声明了
+     * onDelete = CASCADE，于是每点一次排序，所有供应商的模型都会被级联删光。
+     */
+    @Query("UPDATE model_providers SET sort_order = :sortOrder WHERE id = :providerId")
+    suspend fun updateProviderSortOrder(providerId: String, sortOrder: Int): Int
+
+    @Transaction
+    suspend fun updateProviderSortOrders(ids: List<String>) {
+        ids.forEachIndexed { index, id -> updateProviderSortOrder(id, index) }
+    }
+
     @Query(
         "UPDATE model_providers SET auth_mode = :authMode, is_enabled = :isEnabled " +
             "WHERE id = :providerId AND auth_mode = 'api_key' AND api_key = '' AND is_enabled = 0"

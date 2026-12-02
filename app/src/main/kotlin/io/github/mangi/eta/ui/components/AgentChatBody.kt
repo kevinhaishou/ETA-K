@@ -740,7 +740,13 @@ internal fun AgentConversationMessages(
             }
             if (remainingDistancePx <= 0f) continue
 
+            // 跟随时不需要 60fps：滚动的视觉平滑度在 30fps 已经足够，
+            // 而每次 withFrameNanos 都是一次 Choreographer 唤醒 + 一次重组/重绘。
+            // 用 33ms 节流把跟随期间的帧数减半，直接省掉一半的渲染功耗。
             val frameNanos = withFrameNanos { it }
+            if (previousFrameNanos != 0L && frameNanos - previousFrameNanos < FOLLOW_FRAME_INTERVAL_NANOS) {
+                continue
+            }
             val elapsedSeconds = if (previousFrameNanos == 0L) {
                 1f / 60f
             } else {
@@ -1186,6 +1192,14 @@ private const val BOTTOM_FOLLOW_MAX_FRAME_SECONDS = 0.05f
 private const val BOTTOM_FOLLOW_MAX_SPEED_DP_PER_SECOND = 720f
 private const val BOTTOM_FOLLOW_MIN_STEP_PX = 0.5f
 private const val BOTTOM_FOLLOW_SNAP_DISTANCE_PX = 0.75f
+
+/**
+ * 底部跟随的帧间隔上限（33ms ≈ 30fps）。
+ *
+ * 跟随逻辑原本每帧（60fps）都要走一次 Choreographer 回调 + 状态写入，
+ * 而滚动位移在 30fps 下视觉上无差别。减半帧数即减半跟随期间的渲染功耗。
+ */
+private const val FOLLOW_FRAME_INTERVAL_NANOS = 33_000_000L
 private const val EXPAND_REANCHOR_SUPPRESS_MS = 350L
 private const val BOTTOM_SETTLE_TIMEOUT_MS = 600L
 

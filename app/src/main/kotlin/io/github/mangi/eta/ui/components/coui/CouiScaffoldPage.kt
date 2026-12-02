@@ -280,6 +280,9 @@ private fun CouiPageList(
         state = state,
         modifier = modifier
             .fillMaxSize()
+            // contentPadding 只负责把首项推到顶栏下方，列表本身仍从屏幕顶端开始绘制；
+            // 不加裁剪时，滚动中的卡片会画到顶栏标题和搜索框上面。
+            .clipToBounds()
             .scrollEndHaptic()
             .overScrollVertical()
             .then(if (nestedScroll != null) Modifier.nestedScroll(nestedScroll) else Modifier),
@@ -311,10 +314,12 @@ internal fun CouiScaffold(
     val behavior = COUIScrollBehavior(state = topBarState, canScroll = canScroll)
     val backdrop = rememberCouiPageBackdrop(colors.background)
     // 壁纸模式下顶栏与容器不给不透明底色，否则状态栏与内容区域是一条实心黑带
-    val barColor = if (backdrop == null) {
-        if (LocalChatBackgroundActive.current) Color.Transparent else colors.background
+    // 壁纸/透明模式下顶栏完全透明，列表滚上去会直接盖住标题和搜索框。
+    // 用同色半透明遮罩：既保留壁纸观感，又能挡住滚动的卡片。
+    val barColor = if (backdrop == null && !LocalChatBackgroundActive.current) {
+        colors.background
     } else {
-        Color.Transparent
+        colors.background.copy(alpha = 0.92f)
     }
     // 与 CouiScaffoldPage 保持一致：壁纸模式下自绘壁纸并把容器设为透明，
     // 否则这类自定义内容页（记忆等）整页是 colors.background 的实心深色。
