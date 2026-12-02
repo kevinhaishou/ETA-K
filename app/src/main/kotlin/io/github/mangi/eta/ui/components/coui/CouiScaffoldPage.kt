@@ -314,13 +314,12 @@ internal fun CouiScaffold(
     val compact = searchState == null && (compactTitle || rememberIsWideScreen())
     val behavior = COUIScrollBehavior(state = topBarState, canScroll = canScroll)
     val backdrop = rememberCouiPageBackdrop(colors.background)
-    // 壁纸模式下顶栏与容器不给不透明底色，否则状态栏与内容区域是一条实心黑带
-    // 壁纸/透明模式下顶栏完全透明，列表滚上去会直接盖住标题和搜索框。
-    // 用同色半透明遮罩：既保留壁纸观感，又能挡住滚动的卡片。
+    // 壁纸/透明模式下顶栏全透明，不再用半透明遮罩压出黑色条。
+    // 滚动内容由 CouiPageList 的 clipToBounds 裁在顶栏区域之外，不会盖住标题。
     val barColor = if (backdrop == null && !LocalChatBackgroundActive.current) {
         colors.background
     } else {
-        colors.background.copy(alpha = 0.92f)
+        Color.Transparent
     }
     // 与 CouiScaffoldPage 保持一致：壁纸模式下自绘壁纸并把容器设为透明，
     // 否则这类自定义内容页（记忆等）整页是 colors.background 的实心深色。
@@ -331,9 +330,10 @@ internal fun CouiScaffold(
     val scaffoldWallpaperScale = remember(scaffoldWallpaper) { CustomizationStore.wallpaperScale() }
     val scaffoldBaseColor = colors.background
     // ETA-K 定制：壁纸模式下不绘制顶栏凝光，否则整条顶栏会压成不透明深色。
-    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop == null || LocalChatBackgroundActive.current) {
-        null
-    } else {
+    val glow: (@Composable BoxScope.() -> Unit)? =
+        if (backdrop == null || LocalChatBackgroundActive.current || scaffoldWallpaper != null) {
+            null
+        } else {
         {
             TopAppBarGlow(
                 backdrop = backdrop,
