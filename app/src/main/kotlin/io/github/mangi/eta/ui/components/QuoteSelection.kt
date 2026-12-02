@@ -1,35 +1,35 @@
 package io.github.mangi.eta.ui.components
 
-import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
 
 /**
- * 取「用户刚选中的那段文字」用于引用。
+ * 可被引用的选区状态。
  *
- * Compose 1.13 的 SelectionContainer 会自己创建 AndroidTextToolbar 并走系统
+ * Compose 1.13 的 SelectionContainer 内部会自己创建 AndroidTextToolbar 并走系统
  * ActionMode，LocalTextToolbar 提供的实例被绕过，所以拿不到选区回调。
- * 可靠做法是读剪贴板：用户选中文字后在系统菜单点「复制」，这里再判断
- * 剪贴板内容是不是本条消息的一部分——是就引用那段，否则回退整条消息。
- *
- * 只在剪贴板文本确实是 messageText 的子串时才采用，避免把无关内容引用进来。
+ * 但 SelectionContainer 有一个接受 SelectionState 的重载，SelectionState
+ * 暴露 getSelectedTexts()，可以编程式读到用户选中的文字——不需要复制。
  */
-@Suppress("DEPRECATION")
-internal fun ClipboardManager.selectedPartOf(messageText: String): String? {
-    val clip = runCatching { getText()?.text?.trim().orEmpty() }.getOrDefault("")
-    if (clip.isEmpty()) return null
-    val whole = messageText.trim()
-    if (clip == whole) return null
-    if (whole.isEmpty() || !whole.contains(clip)) return null
-    return clip
+@Composable
+internal fun rememberQuoteSelectionState(): SelectionState = remember { SelectionState() }
+
+/**
+ * 取选区文本：有选区返回选中的部分，没有则返回 null（调用方回退整条消息）。
+ * 多个选择区间时按顺序拼接。
+ */
+internal fun SelectionState.selectedQuoteText(): String? {
+    val parts = runCatching { selectedTexts }.getOrNull().orEmpty()
+    val merged = parts.joinToString("") { it.text }.trim()
+    return merged.takeIf { it.isNotEmpty() }
 }
 
-/** 引用内容：优先选区，其次整条。 */
-@Suppress("DEPRECATION")
-internal fun ClipboardManager.quoteTextFor(messageText: String): String =
-    selectedPartOf(messageText) ?: messageText
-
-/** 清掉剪贴板，避免下一次引用误用上一次的选区。 */
-@Suppress("DEPRECATION")
-internal fun ClipboardManager.clearAfterQuote() {
-    runCatching { setText(AnnotatedString("")) }
+/** 引用完成后清掉选区，避免下次误用。 */
+internal fun SelectionState.clearQuoteSelection() {
+    runCatching { clear() }
 }
+
+/** 供需要纯文本时使用。 */
+internal fun List<AnnotatedString>.joinText(): String = joinToString("") { it.text }

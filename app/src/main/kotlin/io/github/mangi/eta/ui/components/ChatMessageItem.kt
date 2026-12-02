@@ -431,6 +431,7 @@ private fun UserMessageBubble(
     val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
     val canCopy = message.content.isNotBlank()
     val quoteAuthor = stringResource(R.string.chat_quote_self_author)
+    val quoteSelection = rememberQuoteSelectionState()
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
@@ -441,7 +442,7 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            SelectionContainer {
+            SelectionContainer(state = quoteSelection) {
                 Text(
                     text = visiblePrompt.request,
                     style = MiuixTheme.textStyles.body1.copy(
@@ -580,9 +581,9 @@ private fun UserMessageBubble(
                                 QuoteDraft.set(
                                     messageId = message.id,
                                     author = quoteAuthor,
-                                    content = clipboardManager.quoteTextFor(message.content),
+                                    content = quoteSelection.selectedQuoteText() ?: message.content,
                                 )
-                                clipboardManager.clearAfterQuote()
+                                quoteSelection.clearQuoteSelection()
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             }
                         }
@@ -617,9 +618,9 @@ private fun UserMessageBubble(
                                     QuoteDraft.set(
                                         messageId = message.id,
                                         author = quoteAuthor,
-                                        content = clipboardManager.quoteTextFor(message.content),
+                                        content = quoteSelection.selectedQuoteText() ?: message.content,
                                     )
-                                    clipboardManager.clearAfterQuote()
+                                    quoteSelection.clearQuoteSelection()
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     tooltipState.dismiss()
                                 },
@@ -1061,6 +1062,7 @@ private fun AgentMessageBlock(
     var copied by remember(message.id) { mutableStateOf(false) }
     val quoteAssistantAuthor = stringResource(R.string.chat_quote_assistant_author)
     val quoteLabel = stringResource(R.string.chat_quote_action)
+    val quoteSelection = rememberQuoteSelectionState()
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
         retainedStreamingState?.attachContent()
@@ -1122,7 +1124,7 @@ private fun AgentMessageBlock(
                 )
             }
             message.renderMarkdown -> {
-                SelectionContainer {
+                SelectionContainer(state = quoteSelection) {
                     StaticMarkdown(
                         content = message.content,
                         tone = MarkdownTone.Answer,
@@ -1132,7 +1134,7 @@ private fun AgentMessageBlock(
                 }
             }
             message.content.isNotBlank() -> {
-                SelectionContainer {
+                SelectionContainer(state = quoteSelection) {
                     Text(
                         text = message.content,
                         style = MiuixTheme.textStyles.body1.copy(
@@ -1188,9 +1190,9 @@ private fun AgentMessageBlock(
                             QuoteDraft.set(
                                 messageId = message.id,
                                 author = quoteAssistantAuthor,
-                                content = clipboardManager.quoteTextFor(message.content),
+                                content = quoteSelection.selectedQuoteText() ?: message.content,
                             )
-                            clipboardManager.clearAfterQuote()
+                            quoteSelection.clearQuoteSelection()
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                         },
                     )
