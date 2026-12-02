@@ -1623,4 +1623,5 @@
   <string name="skills_market_installed">Installed</string>
   <string name="skills_market_install">Install</string>
   <string name="skills_market_count">%1$d skills</string>
+  <string name="chat_quote_selection_hint">Tip: select text, tap Copy in the system menu, then tap Quote to quote just that part</string>
 </resources>
