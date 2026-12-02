@@ -25,6 +25,9 @@ sealed interface AppRoute : NavKey {
     data object Skills : AppRoute
 
     @Serializable
+    data object SkillMarket : AppRoute
+
+    @Serializable
     data object Subagents : AppRoute
 
     @Serializable

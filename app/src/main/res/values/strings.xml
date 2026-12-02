@@ -1612,4 +1612,15 @@
   <string name="skills_github_install_failed_generic">Could not install this repository. Check the address and network, then retry.</string>
   <string name="skills_github_install_conflict">A skill with the same name already exists. Delete it first, then retry.</string>
   <string name="skills_github_install_ok">Installed %1$d skill(s)</string>
+  <string name="skills_market_title">Skill Market</string>
+  <string name="skills_market_open">Skill market</string>
+  <string name="skills_market_search_hint">Search skills</string>
+  <string name="skills_market_empty">No matching skills</string>
+  <string name="skills_market_load_failed">Could not read the plugin catalog (HTTP %1$d)</string>
+  <string name="skills_market_load_failed_generic">The plugin catalog is unavailable</string>
+  <string name="skills_market_too_large">The plugin catalog is too large to load</string>
+  <string name="skills_market_retry">Retry</string>
+  <string name="skills_market_installed">Installed</string>
+  <string name="skills_market_install">Install</string>
+  <string name="skills_market_count">%1$d skills</string>
 </resources>

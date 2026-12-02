@@ -55,6 +55,7 @@ sealed interface AgentToolsAction {
 
 sealed interface AgentSkillsAction {
     data object NavigateBack : AgentSkillsAction
+    data object OpenMarket : AgentSkillsAction
     data class ImportZip(val uri: String) : AgentSkillsAction
     /** 从 GitHub 仓库安装技能。repository 接受 owner/repo、URL 或 owner/repo/tree/ref/path。 */
     data class InstallFromGitHub(val repository: String) : AgentSkillsAction

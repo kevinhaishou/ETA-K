@@ -135,6 +135,14 @@ fun AgentSkillsScreen(
             ) {
                 CouiPreferenceGroup(title = stringResource(R.string.ui_install_087db6)) {
                     item {
+                        CouiPreference(
+                            title = stringResource(R.string.skills_market_open),
+                            summary = stringResource(R.string.skills_market_title),
+                            enabled = !operationPending,
+                            onClick = { onAction(AgentSkillsAction.OpenMarket) },
+                        )
+                    }
+                    item {
                         GitHubSkillImportEntry(
                             enabled = !operationPending,
                             onInstall = { repo ->
@@ -323,6 +331,12 @@ fun AgentSkillsScreen(
                             .padding(horizontal = 12.dp)
                             .padding(bottom = 12.dp),
                     ) {
+                        ArrowPreference(
+                            title = stringResource(R.string.skills_market_open),
+                            summary = stringResource(R.string.skills_market_title),
+                            enabled = !operationPending,
+                            onClick = { onAction(AgentSkillsAction.OpenMarket) },
+                        )
                         GitHubSkillImportEntry(
                             enabled = !operationPending,
                             onInstall = { repo ->

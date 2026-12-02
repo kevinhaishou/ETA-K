@@ -1591,4 +1591,15 @@
   <string name="skills_github_install_failed_generic">无法安装该仓库，请检查地址与网络后重试。</string>
   <string name="skills_github_install_conflict">已存在同名技能，请先删除再试。</string>
   <string name="skills_github_install_ok">已安装 %1$d 个技能</string>
+  <string name="skills_market_title">技能市场</string>
+  <string name="skills_market_open">技能市场</string>
+  <string name="skills_market_search_hint">搜索技能</string>
+  <string name="skills_market_empty">没有匹配的技能</string>
+  <string name="skills_market_load_failed">无法读取插件目录（HTTP %1$d）</string>
+  <string name="skills_market_load_failed_generic">插件目录不可用</string>
+  <string name="skills_market_too_large">插件目录过大，无法加载</string>
+  <string name="skills_market_retry">重试</string>
+  <string name="skills_market_installed">已安装</string>
+  <string name="skills_market_install">安装</string>
+  <string name="skills_market_count">%1$d 个技能</string>
 </resources>

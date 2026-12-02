@@ -1,0 +1,147 @@
+package io.github.mangi.eta.ui.app
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.skill.DshSkillCatalog
+import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
+import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.skill.SkillInstallResult
+import io.github.mangi.eta.agent.skill.SkillPackageInstaller
+import io.github.mangi.eta.agent.skill.SkillRuntime
+import io.github.mangi.eta.ui.model.AgentSkillMarketUiState
+import io.github.mangi.eta.ui.model.DshSkillItemUi
+import io.github.mangi.eta.ui.model.SkillNoticeUi
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/**
+ * 技能市场：浏览 dsh 插件目录里的 skill 条目并一键安装。
+ *
+ * 只处理 category=skill 的插件（约 229 个）——它们本质是 SKILL.md 内容，
+ * ETA 能直接加载。其余 UI/模型/工具类插件需要 dsh 的 Cordis 运行时，
+ * 本机不引入，所以市场里不展示。
+ */
+internal class SkillMarketStore(
+    context: Context,
+    private val scope: CoroutineScope,
+) {
+    private val appContext = context.applicationContext
+    private val client = OkHttpClient()
+
+    var state by mutableStateOf(AgentSkillMarketUiState())
+        private set
+
+    private var loadedOnce = false
+
+    fun loadIfNeeded() {
+        if (loadedOnce || state.isLoading) return
+        load()
+    }
+
+    fun load() {
+        if (state.isLoading) return
+        state = state.copy(isLoading = true, loadError = null)
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                DshSkillCatalog.load(client).map { entry ->
+                    DshSkillItemUi(
+                        name = entry.name,
+                        repository = entry.repository,
+                        description = entry.description,
+                        version = entry.version,
+                    )
+                }
+            }.onSuccess { entries ->
+                loadedOnce = true
+                state = state.copy(isLoading = false, entries = entries, loadError = null)
+            }.onFailure { error ->
+                state = state.copy(
+                    isLoading = false,
+                    loadError = error.message
+                        ?: appContext.getString(R.string.skills_market_load_failed_generic),
+                )
+            }
+        }
+    }
+
+    fun updateQuery(value: String) {
+        state = state.copy(query = value)
+    }
+
+    fun dismissNotice() {
+        state = state.copy(notice = null)
+    }
+
+    fun install(entry: DshSkillItemUi) {
+        if (state.installingRepository != null) return
+        if (entry.repository in state.installedRepositories) return
+        state = state.copy(installingRepository = entry.repository, notice = null)
+        scope.launch(Dispatchers.IO) {
+            var failure: SkillNoticeUi? = null
+            var installedCount = 0
+            runCatching {
+                val repo = GitHubSkillRepositoryParser.parse(entry.repository)
+                val source = PublicGitHubSkillSource(appContext.cacheDir, client)
+                try {
+                    val inspection = source.inspect(repo)
+                    val paths = inspection.candidates.map { it.path }
+                    if (paths.isEmpty()) {
+                        throw IllegalStateException(
+                            appContext.getString(R.string.skills_github_install_no_skill),
+                        )
+                    }
+                    val installer = SkillPackageInstaller(
+                        skillsRoot = File(SkillRuntime.skillsRoot(appContext).absolutePath),
+                        indexService = SkillRuntime.createIndexService(appContext),
+                    )
+                    source.downloadArchive(repo).use { archive ->
+                        when (
+                            val result = installer.installRepositoryZip(
+                                openStream = { archive.file.inputStream() },
+                                selectedPaths = paths,
+                            )
+                        ) {
+                            is SkillInstallResult.Success -> installedCount = result.installed.size
+                            is SkillInstallResult.Failure ->
+                                throw IllegalStateException(result.error.message)
+                            is SkillInstallResult.Conflict -> throw IllegalStateException(
+                                appContext.getString(R.string.skills_github_install_conflict),
+                            )
+                        }
+                    }
+                } finally {
+                    runCatching { source.close() }
+                }
+            }.onFailure { error ->
+                failure = SkillNoticeUi(
+                    id = System.currentTimeMillis(),
+                    title = appContext.getString(R.string.skills_github_install_failed),
+                    message = error.message
+                        ?: appContext.getString(R.string.skills_github_install_failed_generic),
+                    isError = true,
+                )
+            }
+            val ok = failure == null
+            state = state.copy(
+                installingRepository = null,
+                installedRepositories = if (ok) {
+                    state.installedRepositories + entry.repository
+                } else {
+                    state.installedRepositories
+                },
+                notice = failure ?: SkillNoticeUi(
+                    id = System.currentTimeMillis(),
+                    title = appContext.getString(R.string.skills_github_install_title),
+                    message = appContext.getString(R.string.skills_github_install_ok, installedCount),
+                    isError = false,
+                ),
+            )
+        }
+    }
+}

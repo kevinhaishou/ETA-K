@@ -115,6 +115,7 @@ import io.github.mangi.eta.ui.screens.permissions.PermissionHealthScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
+import io.github.mangi.eta.ui.screens.skills.SkillMarketScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxFilesScreen
@@ -675,6 +676,7 @@ fun AgentAppRoot(
                         onAction = { action ->
                             when (action) {
                                 AgentSkillsAction.NavigateBack -> popRoute()
+                                AgentSkillsAction.OpenMarket -> pushRoute(AppRoute.SkillMarket)
                                 is AgentSkillsAction.ImportZip -> skills.importSkillZip(action.uri)
                                 is AgentSkillsAction.InstallFromGitHub -> skills.installFromGitHub(action.repository)
                                 AgentSkillsAction.ConfirmZipReplacement -> skills.confirmSkillZipReplacement()
@@ -685,6 +687,16 @@ fun AgentAppRoot(
                                 is AgentSkillsAction.ReinstallBuiltin -> skills.reinstallBuiltin(action.skillId)
                             }
                         },
+                    )
+                }
+                entry<AppRoute.SkillMarket>(swipeDismiss = swipeDismiss) {
+                    LaunchedEffect(Unit) { appViewModel.skillMarket.loadIfNeeded() }
+                    SkillMarketScreen(
+                        state = appViewModel.skillMarket.state,
+                        onBack = ::popRoute,
+                        onQueryChange = appViewModel.skillMarket::updateQuery,
+                        onRetry = appViewModel.skillMarket::load,
+                        onInstall = appViewModel.skillMarket::install,
                     )
                 }
                 entry<AppRoute.Characters>(swipeDismiss = swipeDismiss) {

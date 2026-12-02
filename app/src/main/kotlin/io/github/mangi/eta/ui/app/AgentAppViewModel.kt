@@ -11,6 +11,7 @@ internal class AgentAppViewModel(application: Application) : AndroidViewModel(ap
         scope = viewModelScope,
     )
     val skills = AgentSkillsStore(application, viewModelScope)
+    val skillMarket = SkillMarketStore(application, viewModelScope)
     val memory = AgentMemoryStore(application, viewModelScope)
     val permissionHealth = PermissionHealthStore(application, viewModelScope)
     private val terminalHost = TerminalSessionHost.get(application)
