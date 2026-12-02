@@ -20,7 +20,7 @@ import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
 import io.github.mangi.eta.ui.components.coui.CouiSearchBarBox
 import io.github.mangi.eta.ui.model.AgentSkillMarketUiState
 import io.github.mangi.eta.ui.model.DshSkillItemUi
-import io.github.mangi.eta.ui.app.AppearanceUiStyle
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.ui.app.LocalUiStyle
 
 /**
@@ -102,28 +102,24 @@ private fun MarketBody(
     }
     CouiPreferenceGroup(title = stringResource(R.string.skills_market_count, visible.size)) {
         visible.forEach { entry ->
-            run {
-                val installing = state.installingRepository == entry.repository
-                val installed = entry.repository in state.installedRepositories
-                CouiPreference(
-                    title = entry.name,
-                    summary = entry.description.ifBlank { entry.repository },
-                    value = if (installed) {
-                        stringResource(R.string.skills_market_installed)
-                    } else if (installing) {
-                        null
-                    } else {
-                        stringResource(R.string.skills_market_install)
-                    },
-                    enabled = !installed && !installing && state.installingRepository == null,
-                    trailing = if (installing) {
-                        { InfiniteProgressIndicator(size = 18.dp) }
-                    } else {
-                        null
-                    },
-                    onClick = if (installed) null else ({ onInstall(entry) }),
-                )
-            }
+            val installing = state.installingRepository == entry.repository
+            val installed = entry.repository in state.installedRepositories
+            CouiPreference(
+                title = entry.name,
+                summary = entry.description.ifBlank { entry.repository },
+                value = when {
+                    installed -> stringResource(R.string.skills_market_installed)
+                    installing -> null
+                    else -> stringResource(R.string.skills_market_install)
+                },
+                enabled = !installed && !installing && state.installingRepository == null,
+                trailing = if (installing) {
+                    { InfiniteProgressIndicator(size = 18.dp) }
+                } else {
+                    null
+                },
+                onClick = if (installed) null else ({ onInstall(entry) }),
+            )
         }
     }
 }
