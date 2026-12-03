@@ -263,6 +263,19 @@ internal class PublicGitHubSkillSource(
 
     fun inspect(repository: GitHubSkillRepository): GitHubSkillInspection {
         ensureOpen()
+        // api.github.com 匿名额度只有 60 次/小时，耗尽后一律 403；codeload 不受该限额，
+        // 所以 API 走不通时改下归档、在 zip 里扫 SKILL.md，安装流程才不会整条断掉。
+        return runCatching { inspectViaApi(repository) }
+            .getOrElse { failure ->
+                if (failure is GitHubSkillSourceException && failure.code in ARCHIVE_FALLBACK_CODES) {
+                    inspectViaArchive(repository)
+                } else {
+                    throw failure
+                }
+            }
+    }
+
+    private fun inspectViaApi(repository: GitHubSkillRepository): GitHubSkillInspection {
         val ref = repository.ref ?: resolveDefaultBranch(repository)
         val commit = resolveCommit(repository, ref)
         val tree = getJson(
@@ -330,8 +343,10 @@ internal class PublicGitHubSkillSource(
 
     fun downloadArchive(repository: GitHubSkillRepository): DownloadedGitHubArchive {
         ensureOpen()
-        val ref = repository.ref ?: resolveDefaultBranch(repository)
-        val resolvedCommitSha = resolveCommit(repository, ref).sha
+        // 分支名与 sha 都能直接交给 codeload，不先打 API，避免额度耗尽时连下载都做不了。
+        val ref = resolveRefWithoutApi(repository)
+        val resolvedCommitSha = runCatching { resolveCommit(repository, ref).sha }
+            .getOrDefault(ref)
         if (
             COMMIT_SHA_PATTERN.matches(ref) &&
             !resolvedCommitSha.equals(ref, ignoreCase = true)
@@ -362,6 +377,65 @@ internal class PublicGitHubSkillSource(
             throw throwable
         }
     }
+
+    /**
+     * API 不可用（额度耗尽/网络受限）时的兜底：直接下 codeload 归档，
+     * 扫描 zip 里的 SKILL.md 得到候选目录，顺带剥掉顶层 `<repo>-<ref>/` 前缀。
+     */
+    private fun inspectViaArchive(repository: GitHubSkillRepository): GitHubSkillInspection {
+        val ref = resolveRefWithoutApi(repository)
+        ensureSafeCacheDirectory()
+        cleanupStaleArchives()
+        val target = File.createTempFile("eta-skill-github-", ".zip", cacheDirectory)
+        return try {
+            downloadTo(codeloadUrl(repository, ref), target, MAX_ARCHIVE_BYTES)
+            val prefix = repository.path?.takeUnless { it == "." }?.trimEnd('/')
+            val candidates = LinkedHashMap<String, GitHubSkillCandidate>()
+            java.util.zip.ZipInputStream(target.inputStream().buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val name = entry.name
+                    if (name.substringAfterLast('/') != SKILL_FILE_NAME) continue
+                    val inner = name.substringBeforeLast('/', missingDelimiterValue = ".")
+                    val root = runCatching {
+                        GitHubSkillRepositoryParser.normalizeRelativePath(
+                            inner.substringAfter('/', missingDelimiterValue = "."),
+                        )
+                    }.getOrNull() ?: continue
+                    if (prefix != null && root != prefix && !root.startsWith("$prefix/")) continue
+                    candidates[root] = GitHubSkillCandidate(
+                        name = root.substringAfterLast('/').takeUnless { root == "." }
+                            ?: repository.repository,
+                        path = root,
+                    )
+                    if (candidates.size > MAX_CANDIDATES) {
+                        throw GitHubSkillSourceException(
+                            "TOO_MANY_SKILL_CANDIDATES",
+                            AppStrings.get(
+                                R.string.skill_i18n_github_too_many_candidates,
+                                "候选 Skill 超过 %1\$d 个，请缩小仓库路径",
+                                MAX_CANDIDATES,
+                            ),
+                        )
+                    }
+                }
+            }
+            GitHubSkillInspection(
+                repository = repository.slug,
+                ref = ref,
+                commitSha = ref,
+                prefix = prefix,
+                candidates = candidates.values.sortedBy { it.path },
+            )
+        } finally {
+            target.delete()
+        }
+    }
+
+    /** 不打 API：显式 ref 直接用，否则试默认分支，最后退回 codeload 支持的 HEAD。 */
+    private fun resolveRefWithoutApi(repository: GitHubSkillRepository): String =
+        repository.ref ?: runCatching { resolveDefaultBranch(repository) }.getOrDefault("HEAD")
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -655,5 +729,12 @@ internal class PublicGitHubSkillSource(
         const val MAX_ARCHIVE_BYTES = 32L * 1024 * 1024
         const val STALE_ARCHIVE_AGE_MILLIS = 24L * 60 * 60 * 1_000
         val COMMIT_SHA_PATTERN = Regex("[a-fA-F0-9]{40,64}")
+
+        /** 这些失败说明 GitHub API 侧不可用，可以退到 codeload 归档扫描。 */
+        val ARCHIVE_FALLBACK_CODES = setOf(
+            "GITHUB_RATE_LIMITED",
+            "GITHUB_REQUEST_FAILED",
+            "GITHUB_NETWORK_ERROR",
+        )
     }
 }
