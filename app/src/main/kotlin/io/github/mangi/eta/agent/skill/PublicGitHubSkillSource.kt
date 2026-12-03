@@ -181,7 +181,7 @@ internal object GitHubSkillRepositoryParser {
         val ref = normalizeRef(segments[3])
         var path = segments.drop(4).joinToString("/").takeIf { it.isNotBlank() }
             ?.let(::normalizeRelativePath)
-        if (segments[2] == "blob" && path?.substringAfterLast('/') == SKILL_FILE_NAME) {
+        if (segments[2] == "blob" && path?.substringAfterLast('/')?.equals(SKILL_FILE_NAME, ignoreCase = true) == true) {
             path = path.substringBeforeLast('/', missingDelimiterValue = ".")
         }
         return GitHubSkillRepository(owner, repository, ref, path)
@@ -306,7 +306,7 @@ internal class PublicGitHubSkillSource(
                 val entry = entries.optJSONObject(index) ?: continue
                 if (entry.optString("type") != "blob") continue
                 val skillFilePath = entry.optString("path")
-                if (skillFilePath.substringAfterLast('/') != SKILL_FILE_NAME) continue
+                if (!skillFilePath.substringAfterLast('/').equals(SKILL_FILE_NAME, ignoreCase = true)) continue
                 val root = runCatching {
                     GitHubSkillRepositoryParser.normalizeRelativePath(
                         skillFilePath.substringBeforeLast('/', missingDelimiterValue = "."),
@@ -396,7 +396,7 @@ internal class PublicGitHubSkillSource(
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
                     val name = entry.name
-                    if (name.substringAfterLast('/') != SKILL_FILE_NAME) continue
+                    if (!name.substringAfterLast('/').equals(SKILL_FILE_NAME, ignoreCase = true)) continue
                     val inner = name.substringBeforeLast('/', missingDelimiterValue = ".")
                     val root = runCatching {
                         GitHubSkillRepositoryParser.normalizeRelativePath(

@@ -359,6 +359,9 @@ class SkillPackageInstaller internal constructor(
                 }
             }
             candidates.forEach { candidate ->
+                // 源仓库里若写成 skill.md / Skill.md，落盘前统一成 SKILL.md，
+                // 否则运行时加载器按固定名找不到这个技能。
+                normalizeSkillFileName(candidate.directory)
                 val target = File(canonicalSkillsRoot, candidate.id)
                 directoryMover.move(candidate.directory, target)
                 recoveryJournal.markNewTargetCommitted(candidate.id)
@@ -439,7 +442,8 @@ class SkillPackageInstaller internal constructor(
     ): List<PreparedCandidate> {
         val skillFiles = scanRoot.walkTopDown()
             .onEnter { !Files.isSymbolicLink(it.toPath()) }
-            .filter { it.isFile && it.name == SKILL_FILE_NAME }
+            // 不少仓库把技能文件写成 skill.md / Skill.md；大小写敏感会让整包被判"没有 SKILL.md"。
+            .filter { it.isFile && it.name.equals(SKILL_FILE_NAME, ignoreCase = true) }
             .toList()
         return skillFiles.map { skillFile ->
             checkCancelled(isCancelled)
@@ -456,6 +460,27 @@ class SkillPackageInstaller internal constructor(
                 directory = directory,
             )
         }.sortedBy { it.relativePath }
+    }
+
+    /**
+     * 把技能目录里的 SKILL.md 文件名规范化为标准大小写。
+     *
+     * 安装器现在按 ignoreCase 识别 skill.md，但 [SkillLoader] 与运行期索引都按
+     * 固定名 SKILL.md 读取；不统一大小写会出现"装成功了却看不到技能"。
+     */
+    private fun normalizeSkillFileName(directory: File) {
+        val entries = directory.listFiles().orEmpty()
+        val skillFile = entries.firstOrNull {
+            it.isFile && it.name.equals(SKILL_FILE_NAME, ignoreCase = true)
+        } ?: return
+        if (skillFile.name == SKILL_FILE_NAME) return
+        val canonical = File(directory, SKILL_FILE_NAME)
+        if (canonical.exists()) {
+            skillFile.delete()
+        } else if (!skillFile.renameTo(canonical)) {
+            skillFile.copyTo(canonical, overwrite = true)
+            skillFile.delete()
+        }
     }
 
     private fun parseAndValidateSkill(skillFile: File): ValidatedSkillMetadata {
