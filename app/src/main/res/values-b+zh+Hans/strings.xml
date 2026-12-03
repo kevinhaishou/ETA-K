@@ -1602,5 +1602,18 @@
   <string name="skills_market_installed">已安装</string>
   <string name="skills_market_install">安装</string>
   <string name="skills_market_count">%1$d 个技能</string>
+  <string name="skills_market_unavailable_title">%1$d 个无法安装</string>
+  <string name="skills_market_show_unavailable">显示无法安装的条目</string>
+  <string name="skills_market_show_unavailable_summary">这些仓库里没有 SKILL.md 或体积超限，展开可查看原因</string>
+  <string name="skills_market_why_no_skill">仓库里没有 SKILL.md，它是插件而非技能</string>
+  <string name="skills_market_why_too_large">仓库归档超过 48 MB，无法下载</string>
+  <string name="skills_market_why_not_found">仓库不存在或已删除</string>
+  <string name="skills_market_why_bad_zip">归档损坏，无法解析</string>
+  <string name="skills_market_why_unknown">上次探测失败，可展开后手动重试</string>
+  <string name="skills_market_skills_available">%1$d 个技能可用</string>
+  <string name="skills_install_fail_rate_limited">GitHub 接口请求受限，请稍后重试；本次已自动改用归档下载，若仍失败说明该仓库当前不可达。</string>
+  <string name="skills_install_fail_not_found">仓库不存在或已删除，请检查 owner/repo 是否写对。</string>
+  <string name="skills_install_fail_network">网络无法连通 GitHub，请检查网络后重试。</string>
+  <string name="skills_install_fail_too_large">仓库过大，GitHub 未返回完整文件列表；请填写更具体的仓库路径再试。</string>
   <string name="chat_quote_selection_hint">提示：选中文字后在系统菜单点「复制」，再点「引用」即可只引用选中的部分</string>
 </resources>

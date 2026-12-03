@@ -1623,5 +1623,18 @@
   <string name="skills_market_installed">Installed</string>
   <string name="skills_market_install">Install</string>
   <string name="skills_market_count">%1$d skills</string>
+  <string name="skills_market_unavailable_title">%1$d unavailable</string>
+  <string name="skills_market_show_unavailable">Show unavailable entries</string>
+  <string name="skills_market_show_unavailable_summary">These repositories have no SKILL.md or are too large; expand to see why</string>
+  <string name="skills_market_why_no_skill">No SKILL.md in this repository — it is a plugin, not a skill</string>
+  <string name="skills_market_why_too_large">Repository archive exceeds 48 MB</string>
+  <string name="skills_market_why_not_found">Repository not found or deleted</string>
+  <string name="skills_market_why_bad_zip">Archive is corrupted</string>
+  <string name="skills_market_why_unknown">Last probe failed; expand and retry manually</string>
+  <string name="skills_market_skills_available">%1$d skills available</string>
+  <string name="skills_install_fail_rate_limited">GitHub API is rate limited. This build already falls back to archive download; if it still fails the repository is unreachable right now.</string>
+  <string name="skills_install_fail_not_found">Repository not found or deleted. Check the owner/repo spelling.</string>
+  <string name="skills_install_fail_network">Cannot reach GitHub. Check your network and retry.</string>
+  <string name="skills_install_fail_too_large">Repository is too large for GitHub to return a full file list. Provide a more specific repository path.</string>
   <string name="chat_quote_selection_hint">Tip: select text, tap Copy in the system menu, then tap Quote to quote just that part</string>
 </resources>

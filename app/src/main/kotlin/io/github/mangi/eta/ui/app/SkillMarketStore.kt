@@ -8,6 +8,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.skill.DshSkillCatalog
 import io.github.mangi.eta.agent.skill.DshSkillEntry
 import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
+import io.github.mangi.eta.agent.skill.GitHubSkillSourceException
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.skill.SkillInstallResult
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
@@ -93,6 +94,8 @@ internal class SkillMarketStore(
             repository = entry.repository,
             description = entry.description,
             version = entry.version,
+            skillCount = entry.skillCount,
+            blockedReason = entry.blockedReason,
         )
     }
 
@@ -102,6 +105,34 @@ internal class SkillMarketStore(
 
     fun dismissNotice() {
         state = state.copy(notice = null)
+    }
+
+    /**
+     * 把安装异常翻成能指导用户下一步的原因。
+     *
+     * GitHubSkillSourceException 带 code，按 code 给具体说法；其余走原始 message。
+     * 之前所有失败都落到"无法安装该仓库"，用户看不出是没 SKILL.md、被限流还是网络问题。
+     */
+    private fun installFailureMessage(error: Throwable): String {
+        val code = (error as? GitHubSkillSourceException)?.code
+        val message = when (code) {
+            "GITHUB_RATE_LIMITED" ->
+                appContext.getString(R.string.skills_install_fail_rate_limited)
+            "GITHUB_NOT_FOUND" ->
+                appContext.getString(R.string.skills_install_fail_not_found)
+            "GITHUB_NETWORK_ERROR" ->
+                appContext.getString(R.string.skills_install_fail_network)
+            "REPOSITORY_TREE_TOO_LARGE", "TOO_MANY_SKILL_CANDIDATES" ->
+                appContext.getString(R.string.skills_install_fail_too_large)
+            else -> null
+        }
+        return message
+            ?: error.message
+            ?: appContext.getString(R.string.skills_github_install_failed_generic)
+    }
+
+    fun setShowUnavailable(value: Boolean) {
+        state = state.copy(showUnavailable = value)
     }
 
     fun install(entry: DshSkillItemUi) {
@@ -148,8 +179,7 @@ internal class SkillMarketStore(
                 failure = SkillNoticeUi(
                     id = System.currentTimeMillis(),
                     title = appContext.getString(R.string.skills_github_install_failed),
-                    message = error.message
-                        ?: appContext.getString(R.string.skills_github_install_failed_generic),
+                    message = installFailureMessage(error),
                     isError = true,
                 )
             }

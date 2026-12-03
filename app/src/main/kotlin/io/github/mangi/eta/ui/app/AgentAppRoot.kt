@@ -697,6 +697,8 @@ fun AgentAppRoot(
                         onQueryChange = appViewModel.skillMarket::updateQuery,
                         onRetry = appViewModel.skillMarket::load,
                         onInstall = appViewModel.skillMarket::install,
+                        onShowUnavailableChange = appViewModel.skillMarket::setShowUnavailable,
+                        onDismissNotice = appViewModel.skillMarket::dismissNotice,
                     )
                 }
                 entry<AppRoute.Characters>(swipeDismiss = swipeDismiss) {

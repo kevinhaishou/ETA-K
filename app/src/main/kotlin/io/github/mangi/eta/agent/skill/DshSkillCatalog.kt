@@ -15,6 +15,10 @@ internal data class DshSkillEntry(
     val repository: String,
     val description: String,
     val version: String?,
+    /** 预筛结果：仓库里 SKILL.md 的个数；null 表示未预筛（联网刷新路径）。 */
+    val skillCount: Int? = null,
+    /** 预筛判定的不可安装原因码；null 表示可安装或未预筛。 */
+    val blockedReason: String? = null,
 )
 
 /**
@@ -80,11 +84,18 @@ internal object DshSkillCatalog {
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val repository = item.optString("repo").takeIf { it.isNotBlank() } ?: continue
+            // 内置目录带预筛结果：skills 为可用 SKILL.md 数，why 为不可安装原因码。
+            // 两者来自一次性离线探测（逐个仓库下 codeload 归档扫 SKILL.md），
+            // 运行时不再联网判断，打开页面即可确定哪些条目能装。
+            val skillCount = item.optInt("skills", 0).takeIf { item.has("skills") }
+            val why = item.optString("why").takeIf { it.isNotBlank() }
             result += DshSkillEntry(
                 name = item.optString("name").ifBlank { repository.substringAfterLast('/') },
                 repository = repository,
                 description = item.optString("desc"),
                 version = item.optString("ver").takeIf { it.isNotBlank() },
+                skillCount = skillCount,
+                blockedReason = why,
             )
         }
         return result
