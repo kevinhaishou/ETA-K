@@ -23,6 +23,10 @@ data class AgentSkillMarketUiState(
     val unavailable: List<DshSkillItemUi>
         get() = entries.filter { it.blockedReason != null }
 
+    /** 条目的唯一键：同一仓库的不同路径是不同技能。 */
+    val DshSkillItemUi.key: String
+        get() = if (path.isNullOrBlank()) repository else "$repository#$path"
+
     val visible: List<DshSkillItemUi>
         get() {
             val pool = if (showUnavailable) entries else installable
@@ -42,6 +46,12 @@ data class DshSkillItemUi(
     val repository: String,
     val description: String,
     val version: String?,
+    /**
+     * 仓库内的 Skill 子路径。为 null 表示安装该仓库里全部 SKILL.md；
+     * 非 null 用于 openai/skills 这类"一个仓库装几十个技能"的目录，
+     * 让每个技能成为独立可安装条目。
+     */
+    val path: String? = null,
     /** 仓库内可用 SKILL.md 数量；null 表示未预筛。 */
     val skillCount: Int? = null,
     /**

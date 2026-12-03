@@ -96,6 +96,7 @@ internal class SkillMarketStore(
             version = entry.version,
             skillCount = entry.skillCount,
             blockedReason = entry.blockedReason,
+            path = entry.path,
         )
     }
 
@@ -137,8 +138,8 @@ internal class SkillMarketStore(
 
     fun install(entry: DshSkillItemUi) {
         if (state.installingRepository != null) return
-        if (entry.repository in state.installedRepositories) return
-        state = state.copy(installingRepository = entry.repository, notice = null)
+        if (entry.key in state.installedRepositories) return
+        state = state.copy(installingRepository = entry.key, notice = null)
         scope.launch(Dispatchers.IO) {
             var failure: SkillNoticeUi? = null
             var installedCount = 0
@@ -147,7 +148,11 @@ internal class SkillMarketStore(
                 val source = PublicGitHubSkillSource(appContext.cacheDir, client)
                 try {
                     val inspection = source.inspect(repo)
-                    val paths = inspection.candidates.map { it.path }
+                    // 带 path 的条目只装该子目录；否则装仓库里全部 Skill。
+                    val wanted = entry.path?.takeIf { it.isNotBlank() }
+                    val paths = inspection.candidates
+                        .map { it.path }
+                        .filter { wanted == null || it == wanted }
                     if (paths.isEmpty()) {
                         throw IllegalStateException(
                             appContext.getString(R.string.skills_github_install_no_skill),
@@ -187,7 +192,7 @@ internal class SkillMarketStore(
             state = state.copy(
                 installingRepository = null,
                 installedRepositories = if (ok) {
-                    state.installedRepositories + entry.repository
+                    state.installedRepositories + entry.key
                 } else {
                     state.installedRepositories
                 },

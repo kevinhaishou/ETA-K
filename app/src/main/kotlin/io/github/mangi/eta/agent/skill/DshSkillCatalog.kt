@@ -19,6 +19,8 @@ internal data class DshSkillEntry(
     val skillCount: Int? = null,
     /** 预筛判定的不可安装原因码；null 表示可安装或未预筛。 */
     val blockedReason: String? = null,
+    /** 仓库内的 Skill 子路径；null 表示装整个仓库。 */
+    val path: String? = null,
 )
 
 /**
@@ -96,6 +98,7 @@ internal object DshSkillCatalog {
                 version = item.optString("ver").takeIf { it.isNotBlank() },
                 skillCount = skillCount,
                 blockedReason = why,
+                path = item.optString("path").takeIf { it.isNotBlank() },
             )
         }
         return result

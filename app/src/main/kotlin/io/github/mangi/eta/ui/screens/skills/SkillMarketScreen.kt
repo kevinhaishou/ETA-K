@@ -132,7 +132,7 @@ private fun MarketBody(
     } else {
         CouiPreferenceGroup(title = stringResource(R.string.skills_market_count, visible.size)) {
             visible.forEach { entry ->
-                item(key = entry.repository) {
+                item(key = entry.key) {
                     MarketRow(state, entry, onInstall)
                 }
             }
@@ -153,7 +153,7 @@ private fun MarketBody(
             }
             if (state.showUnavailable) {
                 blocked.forEach { entry ->
-                    item(key = "blocked-${entry.repository}") {
+                    item(key = "blocked-${entry.key}") {
                         CouiPreference(
                             title = entry.name,
                             summary = reasonText(entry.blockedReason),
@@ -174,8 +174,8 @@ private fun MarketRow(
     entry: DshSkillItemUi,
     onInstall: (DshSkillItemUi) -> Unit,
 ) {
-    val installing = state.installingRepository == entry.repository
-    val installed = entry.repository in state.installedRepositories
+    val installing = state.installingRepository == entry.key
+    val installed = entry.key in state.installedRepositories
     CouiPreference(
         title = entry.name,
         summary = entry.description.ifBlank { entry.repository },
