@@ -23,10 +23,6 @@ data class AgentSkillMarketUiState(
     val unavailable: List<DshSkillItemUi>
         get() = entries.filter { it.blockedReason != null }
 
-    /** 条目的唯一键：同一仓库的不同路径是不同技能。 */
-    val DshSkillItemUi.key: String
-        get() = if (path.isNullOrBlank()) repository else "$repository#$path"
-
     val visible: List<DshSkillItemUi>
         get() {
             val pool = if (showUnavailable) entries else installable
@@ -82,3 +78,11 @@ internal object SkillUnavailableReason {
         else -> false
     }
 }
+
+/**
+ * 条目的唯一键：同一仓库的不同路径是不同技能。
+ *
+ * 必须放顶层——写成类内的成员扩展属性时，类外（Store、Screen）无法解析。
+ */
+internal val DshSkillItemUi.key: String
+    get() = if (path.isNullOrBlank()) repository else "$repository#$path"
