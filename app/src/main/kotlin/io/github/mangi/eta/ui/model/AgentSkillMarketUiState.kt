@@ -55,7 +55,10 @@ data class DshSkillItemUi(
      * 取值见 [SkillUnavailableReason]。
      */
     val blockedReason: String? = null,
-)
+) {
+    /** 条目唯一键：同一仓库的不同子路径是不同技能。 */
+    val key: String get() = if (path.isNullOrBlank()) repository else "$repository#$path"
+}
 
 /**
  * 技能市场预筛的不可安装原因。
@@ -79,10 +82,3 @@ internal object SkillUnavailableReason {
     }
 }
 
-/**
- * 条目的唯一键：同一仓库的不同路径是不同技能。
- *
- * 必须放顶层——写成类内的成员扩展属性时，类外（Store、Screen）无法解析。
- */
-internal val DshSkillItemUi.key: String
-    get() = if (path.isNullOrBlank()) repository else "$repository#$path"
