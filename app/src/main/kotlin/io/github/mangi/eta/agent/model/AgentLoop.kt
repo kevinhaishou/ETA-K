@@ -4,6 +4,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.armor.ArmorConfig
 import io.github.mangi.eta.agent.armor.ArmorDiagnostics
 import io.github.mangi.eta.agent.armor.ArmorEngine
+import io.github.mangi.eta.agent.armor.ArmorPolicy
 import io.github.mangi.eta.agent.runtime.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -238,6 +239,12 @@ internal class AgentLoop(
                 clearPendingToolImages()
             }
             val completedAtMs = monotonicNowMs()
+            val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
+            val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
+            val stepDecodeMs = firstTokenAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
+            context.observeInputTokens(roundInputTokens)
+            round = completedRound.round
+            val providerResponse = completedRound.response
             // armor：被拦（服务商过滤 / 拒绝话术）时，丢弃本轮输出、追加纠偏消息并重跑，
             // 不把半截内容写进 history，避免污染后续轮次与提示缓存。
             armorRefusalReason(providerResponse)?.let { reason ->
@@ -248,12 +255,6 @@ internal class AgentLoop(
                     continue
                 }
             }
-            val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
-            val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
-            val stepDecodeMs = firstTokenAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
-            context.observeInputTokens(roundInputTokens)
-            round = completedRound.round
-            val providerResponse = completedRound.response
 
             runController.throwIfCancelled()
             val assistantMessage = providerResponse.assistantMessage
