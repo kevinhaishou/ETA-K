@@ -21,26 +21,23 @@ private const val INSTALL_STATE_INSTALLED = "installed"
 private const val INSTALL_STATE_REMOVED_BUILTIN = "removed_builtin"
 
 /**
- * 内置技能默认是否启用。
+ * 内置技能默认启用策略。
  *
- * 技能索引会整段进入系统提示，70 个全开每轮要多烧上万字符，还会稀释指令权重。
- * 因此只默认启用通用能力；逆向/安全/写作等重技能由用户在技能管理页按需打开。
+ * 全部内置技能默认启用：用户要求一次装齐、直接可用，不在安装后再逐个打开。
+ * 代价是技能索引会整段进入系统提示（70 条约上万字符），这是明确的取舍；
+ * 不需要的技能可以在技能管理页单独关闭。
  */
-private val BUILTIN_DEFAULT_ENABLED = setOf(
-    "self-improving-agent",
-    "skill-creator",
-    "skill-installer",
-    "web-research",
-    "writing-guidelines",
-    "data-analysis",
-    "research-rigor",
-    "pdf",
-    "docx",
-    "xlsx",
-    "pptx",
-)
+private fun builtinDefaultEnabled(@Suppress("UNUSED_PARAMETER") skillId: String): Boolean = true
 
-private fun builtinDefaultEnabled(skillId: String): Boolean = skillId in BUILTIN_DEFAULT_ENABLED
+/**
+ * 存量迁移版本。
+ *
+ * 早期版本只默认启用 11 个通用技能，其余在注册表里是 enabled=false；
+ * 改默认值对已注册项无效（seedMissingBuiltins 会跳过已存在项），
+ * 因此升到该版本时统一翻成启用一次。用户后续手动关闭不会被再次覆盖。
+ */
+private const val BUILTIN_ENABLE_ALL_MIGRATION = 1
+private const val KEY_BUILTIN_MIGRATION = "builtin_enable_all_migration"
 
 internal fun isSafeBuiltinSkillInstallation(targetDir: File): Boolean {
     val skillFile = File(targetDir, "SKILL.md")
@@ -191,6 +188,24 @@ private class BuiltinSkillAssetStore(
             )
             changed = true
         }
+        // 存量项：把早期默认关闭的内置技能一次性翻成启用（仅执行一次）
+        val meta = context.applicationContext
+            .getSharedPreferences("eta_skill_registry_meta", Context.MODE_PRIVATE)
+        if (meta.getInt(KEY_BUILTIN_MIGRATION, 0) < BUILTIN_ENABLE_ALL_MIGRATION) {
+            listBuiltins().forEach { builtin ->
+                val entry = registry[builtin.id] ?: return@forEach
+                if (entry.source != BUILTIN_SOURCE) return@forEach
+                if (entry.installState != INSTALL_STATE_INSTALLED) return@forEach
+                if (!entry.enabled) {
+                    registry[builtin.id] = entry.copy(enabled = true)
+                    changed = true
+                }
+            }
+            runCatching {
+                meta.edit().putInt(KEY_BUILTIN_MIGRATION, BUILTIN_ENABLE_ALL_MIGRATION).apply()
+            }
+        }
+
         if (changed) registryStore.write(registry)
     }
 
