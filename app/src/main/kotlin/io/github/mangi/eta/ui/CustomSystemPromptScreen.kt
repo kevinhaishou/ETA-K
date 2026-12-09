@@ -674,91 +674,63 @@ private fun ArmorTextEditor(
     onSave: (String) -> Unit,
     onReset: () -> Unit,
 ) {
-    // TextFieldState 内部持有文本与光标；编辑器只读它的 text 用于保存
     val textState = remember(title) {
         androidx.compose.foundation.text.input.TextFieldState(initial)
     }
-    GlassDialog(
-        show = true,
-        backdrop = currentGlassOverlayBackdrop(),
+    CouiConfirmDialog(
+        visible = true,
         title = title,
+        message = "共 ${textState.text.length} 字。清空并保存等于恢复内置默认。",
+        confirmText = "保存",
+        onConfirm = { onSave(textState.text.toString()) },
         onDismissRequest = onDismiss,
+        cancelText = "取消",
+        scrollableContent = true,
     ) {
-        Column {
-            Text(
-                text = "共 ${textState.text.length} 字。清空并保存等于恢复内置默认。",
-                style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            CouiTextField(
-                state = textState,
-                label = null,
-                singleLine = false,
-                minLines = 10,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "恢复默认",
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.footnote2,
-                    modifier = Modifier
-                        .clickable(onClick = onReset)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-                Row {
-                    Text(
-                        text = "取消",
-                        style = MiuixTheme.textStyles.footnote2,
-                        modifier = Modifier
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                    Text(
-                        text = "保存",
-                        color = MiuixTheme.colorScheme.primary,
-                        style = MiuixTheme.textStyles.footnote2,
-                        modifier = Modifier
-                            .clickable { onSave(textState.text.toString()) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                }
-            }
-        }
+        CouiTextField(
+            state = textState,
+            label = null,
+            singleLine = false,
+            minLines = 10,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "恢复默认内容",
+            color = MiuixTheme.colorScheme.error,
+            style = MiuixTheme.textStyles.footnote2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onReset)
+                .padding(top = 12.dp, bottom = 4.dp),
+        )
     }
 }
 
 /** 重投次数选择：0 表示关闭自动重投。 */
 @Composable
 private fun ArmorRetryPicker(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    GlassDialog(
-        show = true,
-        backdrop = currentGlassOverlayBackdrop(),
+    CouiConfirmDialog(
+        visible = true,
         title = "重投次数上限",
+        message = "检测到拒答时，丢弃本轮产出后重发。每次重投都会重新计费，长任务建议 2–3 次。",
+        confirmText = "关闭",
+        onConfirm = onDismiss,
         onDismissRequest = onDismiss,
+        cancelText = "取消",
+        scrollableContent = true,
     ) {
-        Column {
+        listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
             Text(
-                text = "检测到拒答时，丢弃本轮产出后重发。每次重投都会重新计费，长任务建议 2–3 次。",
-                style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.padding(bottom = 8.dp),
+                text = (if (value == 0) "关闭自动重投" else "$value 次").let {
+                    if (value == current) "✓ $it" else it
+                },
+                color = if (value == current) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceContainer,
+                style = MiuixTheme.textStyles.body2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(value) }
+                    .padding(vertical = 10.dp),
             )
-            listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
-                Text(
-                    text = (if (value == 0) "关闭自动重投" else "$value 次").let {
-                        if (value == current) "✓ $it" else it
-                    },
-                    color = if (value == current) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceContainer,
-                    style = MiuixTheme.textStyles.body2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPick(value) }
-                        .padding(vertical = 10.dp),
-                )
-            }
         }
     }
 }

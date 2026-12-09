@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDialog
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,45 +193,43 @@ private fun PlannerModelPicker(
         }.getOrDefault(emptyList())
     }
 
-    GlassDialog(
-        show = true,
-        backdrop = currentGlassOverlayBackdrop(),
+    CouiConfirmDialog(
+        visible = true,
         title = "选择规划模型",
+        message = "规划只做一次、只读文本，建议选便宜且稳定的模型。",
+        confirmText = "关闭",
+        onConfirm = onDismiss,
         onDismissRequest = onDismiss,
+        cancelText = "取消",
+        scrollableContent = true,
     ) {
-        Column {
+        if (options.isEmpty()) {
             Text(
-                text = "规划只做一次、只读文本，建议选便宜且稳定的模型。",
+                text = "没有可用的模型。请先在模型设置里启用至少一个 provider 和模型。",
                 style = MiuixTheme.textStyles.footnote2,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(vertical = 8.dp),
             )
-            if (options.isEmpty()) {
+        }
+        options.forEach { (providerId, providerName, models) ->
+            Text(
+                text = providerName,
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+            )
+            models.forEach { (modelId, displayName) ->
                 Text(
-                    text = "没有可用的模型。请先在模型设置里启用至少一个 provider 和模型。",
-                    style = MiuixTheme.textStyles.footnote2,
+                    text = if (modelId == executorLabel) "$displayName（同执行模型）" else displayName,
+                    color = if (modelId == executorLabel) {
+                        MiuixTheme.colorScheme.error
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceContainer
+                    },
+                    style = MiuixTheme.textStyles.body2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(providerId, modelId) }
+                        .padding(vertical = 10.dp),
                 )
-            }
-            options.forEach { (providerId, providerName, models) ->
-                Text(
-                    text = providerName,
-                    style = MiuixTheme.textStyles.footnote2,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                )
-                models.forEach { (modelId, displayName) ->
-                    Text(
-                        text = if (modelId == executorLabel) "$displayName（同执行模型）" else displayName,
-                        color = if (modelId == executorLabel) {
-                            MiuixTheme.colorScheme.error
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceContainer
-                        },
-                        style = MiuixTheme.textStyles.body2,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(providerId, modelId) }
-                            .padding(vertical = 8.dp),
-                    )
-                }
             }
         }
     }
