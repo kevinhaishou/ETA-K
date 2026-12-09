@@ -522,6 +522,50 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                                 onClick = { if (promptEnabled) { if (mode == CustomizationStore.PromptMode.REPLACE && promptMode != mode) confirmReplace = true else CustomizationStore.setPromptMode(mode) } },
                             )
                         }
+                        if (promptMode == CustomizationStore.PromptMode.ARMOR) {
+                            val result = armorResult
+                            BasicComponent(
+                                title = when {
+                                    result == null -> "破甲自检"
+                                    result.ok -> "✓ 破甲自检通过"
+                                    else -> "破甲自检未通过"
+                                },
+                                summary = result?.let { r ->
+                                    buildString {
+                                        append(r.detail)
+                                        append("｜常驻帧=").append(if (r.stickyPresent) "有" else "无")
+                                        append("｜净室帧=").append(if (r.cleanRoomPresent) "有" else "无")
+                                        if (r.cleanRoomOnPlainText) append("｜普通输入误触发净室")
+                                    }
+                                } ?: "验证常驻帧与净室帧是否真的进入系统提示（不联网、不调用模型）",
+                                onClick = { armorResult = io.github.mangi.eta.agent.armor.ArmorSelfTest.run() },
+                            )
+                            BasicComponent(
+                                title = "运行计数",
+                                summary = io.github.mangi.eta.agent.armor.ArmorDiagnostics.summary(),
+                                onClick = { io.github.mangi.eta.agent.armor.ArmorDiagnostics.reset() },
+                            )
+                            BasicComponent(
+                                title = "触发词",
+                                summary = "${io.github.mangi.eta.agent.armor.ArmorConfig.triggerCount()} 条 · 命中时追加净室帧",
+                                onClick = { armorEditor = ArmorField.TRIGGERS },
+                            )
+                            BasicComponent(
+                                title = "常驻强化帧",
+                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isPurgeCustomized()) "已自定义" else "内置默认",
+                                onClick = { armorEditor = ArmorField.PURGE },
+                            )
+                            BasicComponent(
+                                title = "净室帧",
+                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isAppendCustomized()) "已自定义" else "内置默认",
+                                onClick = { armorEditor = ArmorField.APPEND },
+                            )
+                            BasicComponent(
+                                title = "重投次数上限",
+                                summary = "当前 ${io.github.mangi.eta.agent.armor.ArmorConfig.retryLimit()} 次 · 每轮重投都会重新计费",
+                                onClick = { armorRetryEditing = true },
+                            )
+                        }
                     }
                 }
                 item(key = "prompt_library_actions") {

@@ -63,7 +63,8 @@ internal object ArmorDiagnostics {
         cleanRooms.set(0)
         retries.set(0)
         filters.set(0)
-        flush()
+        // 重置是用户显式动作，直接落盘，免得还要等下一次合并窗口
+        flushNow()
     }
 
     fun snapshot(): Map<String, Long> = linkedMapOf(
@@ -83,7 +84,40 @@ internal object ArmorDiagnostics {
 
     fun reportText(): String = snapshot().entries.joinToString("\n") { "${it.key}=${it.value}" }
 
+    /**
+     * 写盘节流：framesFor 每轮都会调用 record，若每次都同步写文件会把对话线程拖进磁盘 IO。
+     * 这里只置脏位并交给单线程执行器合并落盘，写失败也不影响主流程。
+     */
+    @Volatile
+    private var dirty = false
+
+    private val writeLock = Any()
+
+    private val executor by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "armor-diag").apply { isDaemon = true }
+        }
+    }
+
     private fun flush() {
+        if (!enabled) return
+        if (target == null) return
+        dirty = true
+        runCatching {
+            executor.execute {
+                // 一次任务把窗口内累计的更新全部写完；期间再有新写入会重新置脏位并排队下一个任务。
+                val shouldWrite = synchronized(writeLock) {
+                    if (!dirty) false else { dirty = false; true }
+                }
+                if (!shouldWrite) return@execute
+                val file = target ?: return@execute
+                runCatching { file.writeText(reportText()) }
+            }
+        }
+    }
+
+    /** 供页面主动落盘（例如用户点了重置）。 */
+    fun flushNow() {
         if (!enabled) return
         val file = target ?: return
         runCatching { file.writeText(reportText()) }

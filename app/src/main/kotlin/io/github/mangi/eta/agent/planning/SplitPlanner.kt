@@ -24,7 +24,13 @@ internal object SplitPlanner {
 
     private const val PLAN_CHAR_LIMIT = 6000
 
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // 方案缓存：只保存「会话 -> 方案」的映射，避免同一会话重复规划。
+    // 用有界 LRU 而不是无界 Map：进程长期存活时，无界缓存会随会话数持续增长。
+    private const val CACHE_LIMIT = 32
+    private val cache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > CACHE_LIMIT
+    }
 
     private const val PLAN_SYSTEM_PROMPT =
         "你是执行方案规划器。用户会给出一个任务，你要输出可直接照做的分步方案。" +
@@ -39,17 +45,19 @@ internal object SplitPlanner {
     )
 
     /** 已规划过则直接复用，避免同会话重复付费。 */
-    fun cached(sessionKey: String): Plan? = cache[sessionKey]?.let { raw ->
+    fun cached(sessionKey: String): Plan? = synchronized(cache) { cache[sessionKey] }?.let { raw ->
         val parts = raw.split('\u0000')
         if (parts.size == 3) Plan(parts[0], parts[1], parts[2]) else null
     }
 
     fun remember(sessionKey: String, plan: Plan) {
-        cache[sessionKey] = "${plan.text}\u0000${plan.providerLabel}\u0000${plan.modelLabel}"
+        synchronized(cache) {
+            cache[sessionKey] = "${plan.text}\u0000${plan.providerLabel}\u0000${plan.modelLabel}"
+        }
     }
 
     fun forget(sessionKey: String) {
-        cache.remove(sessionKey)
+        synchronized(cache) { cache.remove(sessionKey) }
     }
 
     /**
@@ -129,6 +137,7 @@ internal object SplitPlanner {
                 purpose = ProviderRequestPurpose.COMPACTION,
             ),
             controller,
+            onEvent = {},
         )
         val text = response.assistantMessage.optString("content").trim()
         if (text.isBlank()) return null

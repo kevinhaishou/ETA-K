@@ -296,28 +296,44 @@ internal object AgentModelClient {
      * 任何失败都返回 null（分工只是加速手段，不该让主流程报错）。
      */
     private fun runSplitPlanner(userRequest: String): String? = runCatching {
-        val plannerConfig = kotlinx.coroutines.runBlocking {
+        // complete() 由 Runtime 在后台线程调用，这里不再嵌套调度器，避免与已有协程上下文互等。
+        // 规划请求本身是阻塞 IO，跑在与主对话相同的后台线程上，不阻塞 UI。
+        kotlinx.coroutines.runBlocking {
             val providerId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerProviderId()
             val modelId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerModelId()
-            io.github.mangi.eta.data.repository.RuntimeConfigRepository
+            if (providerId.isBlank() || modelId.isBlank()) return@runBlocking null
+
+            val plannerConfig = io.github.mangi.eta.data.repository.RuntimeConfigRepository
                 .oauthRuntimeConfigFor(providerId, modelId)
                 ?: io.github.mangi.eta.data.repository.RuntimeConfigRepository.runtimeConfigFor(modelId)
-        } ?: return null
-        val plan = io.github.mangi.eta.agent.planning.SplitPlanner.plan(
-            sessionKey = currentSessionKey(),
-            userRequest = userRequest,
-            history = JSONArray(),
-            executorConfig = loadConfig(),
-            controller = noopRunControllerForPlanning(),
-            resolvePlanner = { _, _ -> plannerConfig },  // 已在上方解析完成
-            createProvider = { cfg -> ProviderClientFactory.getClient(cfg) },
-        ) ?: return null
-        io.github.mangi.eta.agent.planning.SplitPlanner
-            .plannerNotesMessage(plan)
-            .optString("content")
-    }.getOrNull()
+                ?: return@runBlocking null
 
-    private fun currentSessionKey(): String = "split-plan"
+            // 规划模型与执行模型相同：分工没有意义，直接跳过，省一次请求。
+            val executor = config
+            if (plannerConfig.providerId == executor.providerId &&
+                plannerConfig.model == executor.model
+            ) {
+                return@runBlocking null
+            }
+
+            val plan = io.github.mangi.eta.agent.planning.SplitPlanner.plan(
+                sessionKey = operationId,
+                userRequest = userRequest,
+                history = JSONArray(),
+                executorConfig = executor,
+                controller = noopRunControllerForPlanning(),
+                resolvePlanner = { _, _ -> plannerConfig },
+                createProvider = { cfg -> ProviderClientFactory.getClient(cfg) },
+            ) ?: return@runBlocking null
+
+            io.github.mangi.eta.agent.planning.SplitPlanner
+                .plannerNotesMessage(plan)
+                .optString("content")
+        }
+    }.onFailure { error ->
+        // 规划是加速手段，失败不该中断主流程；但要留下痕迹，否则用户会以为分工没生效。
+        android.util.Log.w("Eta", "split planning skipped: ${error.javaClass.simpleName}: ${error.message}")
+    }.getOrNull()
 
     /** 规划请求用独立控制器：它不需要中途暂停/插话，也不应被主会话的取消信号误伤。 */
     private fun noopRunControllerForPlanning(): AgentRunController = AgentRunController()

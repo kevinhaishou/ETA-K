@@ -45,7 +45,14 @@ internal object ArmorConfig {
                 .also { persisted ->
                     persisted.registerOnSharedPreferenceChangeListener { _, _ -> invalidate() }
                 }
-            ArmorDiagnostics.init(app.filesDir)
+            // 只有主进程写 report.txt：Agent 可能在 :runtime 等子进程跑，
+            // 多进程同时写同一文件会互相覆盖，反而看不出真实计数。
+            val processName = runCatching {
+                android.app.Application.getProcessName()
+            }.getOrNull()
+            if (processName == null || processName == context.packageName) {
+                ArmorDiagnostics.init(app.filesDir)
+            }
         }
     }
 
