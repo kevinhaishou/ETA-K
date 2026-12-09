@@ -73,62 +73,74 @@ internal fun SplitPlanScreen(onBack: () -> Unit) {
 
     CouiScaffoldPage(title = "分工模式", onBack = onBack) {
         CouiPreferenceGroup(title = "分工") {
-            CouiSwitchPreference(
-                title = "启用分工模式",
-                summary = "每轮首次请求前先让规划模型整理方案，再由执行模型动手。",
-                checked = enabled,
-                onCheckedChange = { value ->
-                    SplitPlanConfig.setEnabled(value)
-                    enabled = value
-                    revision++
-                },
-            )
-            CouiPreference(
-                title = "规划模型",
-                summary = if (hasPlanner) {
-                    "${plannerProviderName.ifBlank { plannerProviderId }} · $plannerModelId"
-                } else {
-                    "未选择 · 点此指定"
-                },
-                onClick = { picking = true },
-            )
+            item(key = "split_enabled") {
+                CouiSwitchPreference(
+                    title = "启用分工模式",
+                    summary = "每轮首次请求前先让规划模型整理方案，再由执行模型动手。",
+                    checked = enabled,
+                    onCheckedChange = { value ->
+                        SplitPlanConfig.setEnabled(value)
+                        enabled = value
+                        revision++
+                    },
+                )
+            }
+            item(key = "split_planner") {
+                CouiPreference(
+                    title = "规划模型",
+                    summary = if (hasPlanner) {
+                        "${plannerProviderName.ifBlank { plannerProviderId }} · $plannerModelId"
+                    } else {
+                        "未选择 · 点此指定"
+                    },
+                    onClick = { picking = true },
+                )
+            }
         }
 
         // 两种异常合并成同一分组，避免同一 Column 里出现重复分组标题
         if (enabled && (!hasPlanner || sameAsExecutor)) {
             CouiPreferenceGroup(title = "提示") {
                 if (!hasPlanner) {
-                    CouiPreference(
-                        title = "尚未指定规划模型",
-                        summary = "分工模式已开启但没有规划模型，会按普通方式执行，不会额外产生费用。",
-                        onClick = { picking = true },
-                    )
+                    item(key = "split_hint_missing") {
+                        CouiPreference(
+                            title = "尚未指定规划模型",
+                            summary = "分工模式已开启但没有规划模型，会按普通方式执行，不会额外产生费用。",
+                            onClick = { picking = true },
+                        )
+                    }
                 }
                 if (sameAsExecutor) {
-                    CouiPreference(
-                        title = "规划模型与当前对话模型相同",
-                        summary = "分工不会生效。请另选一个模型，或在对话页换执行模型。",
-                        onClick = { picking = true },
-                    )
+                    item(key = "split_hint_same") {
+                        CouiPreference(
+                            title = "规划模型与当前对话模型相同",
+                            summary = "分工不会生效。请另选一个模型，或在对话页换执行模型。",
+                            onClick = { picking = true },
+                        )
+                    }
                 }
             }
         }
 
         CouiPreferenceGroup(title = "当前执行模型") {
-            CouiPreference(
-                title = executorLabel.ifBlank { "（未选择）" },
-                summary = "执行模型由对话页的模型选择器决定，这里只作展示。",
-                onClick = {},
-            )
+            item(key = "split_executor") {
+                CouiPreference(
+                    title = executorLabel.ifBlank { "（未选择）" },
+                    summary = "执行模型由对话页的模型选择器决定，这里只作展示。",
+                    onClick = {},
+                )
+            }
         }
 
         CouiPreferenceGroup(title = "说明") {
-            CouiPreference(
-                title = "规划模型只输出执行方案",
-                summary = "规划模型不调用任何工具；实际的工具调用、文件读写与验证仍由对话模型完成。" +
-                    "同一会话只规划一次，后续步骤不重复付费。",
-                onClick = {},
-            )
+            item(key = "split_note") {
+                CouiPreference(
+                    title = "规划模型只输出执行方案",
+                    summary = "规划模型不调用任何工具；实际的工具调用、文件读写与验证仍由对话模型完成。" +
+                        "同一会话只规划一次，后续步骤不重复付费。",
+                    onClick = {},
+                )
+            }
         }
         CouiPageBottomSpacer()
     }
