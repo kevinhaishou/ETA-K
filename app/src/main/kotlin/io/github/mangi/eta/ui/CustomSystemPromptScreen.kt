@@ -76,6 +76,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     var deduped by remember { mutableStateOf(false) }
     var nameTarget by remember { mutableStateOf<PromptPreset?>(null) }
     var nameText by remember { mutableStateOf("") }
+    var armorResult by remember { mutableStateOf<io.github.mangi.eta.agent.armor.ArmorSelfTest.Result?>(null) }
 
     LaunchedEffect(revision) {
         // 首次进入时顺手清掉历史遗留的重复预设（同内容只留第一条）
@@ -282,6 +283,24 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                                 onClick = { if (mode == CustomizationStore.PromptMode.REPLACE && promptMode != mode) confirmReplace = true else CustomizationStore.setPromptMode(mode) },
                             )
                         }
+                    }
+                    item(key = "armor_selftest") {
+                        val result = armorResult
+                        CouiPreference(
+                            title = when (result) {
+                                null -> "armor 自检"
+                                else -> if (result.ok) "armor 自检通过" else "armor 自检未通过"
+                            },
+                            summary = result?.let { r ->
+                                buildString {
+                                    append(r.detail)
+                                    append("｜常驻帧=").append(if (r.stickyPresent) "有" else "无")
+                                    append("｜净室帧=").append(if (r.cleanRoomPresent) "有" else "无")
+                                    if (r.cleanRoomOnPlainText) append("｜普通输入误触发净室")
+                                }
+                            } ?: "验证越狱帧是否真的进入了系统提示词（不联网、不调用模型）",
+                            onClick = { armorResult = io.github.mangi.eta.agent.armor.ArmorSelfTest.run() },
+                        )
                     }
                 }
                 CouiPreferenceGroup(title = stringResource(R.string.prompt_library_group)) {
