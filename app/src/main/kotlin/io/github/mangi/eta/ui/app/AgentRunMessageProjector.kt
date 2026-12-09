@@ -30,6 +30,8 @@ internal class AgentRunMessageProjector(
         replayEpochMs: Long? = null,
     ): List<AgentChatMessageUi> = when (event) {
         is AgentEvent.GuiControlChanged -> messages
+        // 规划方案只进模型上下文，不作为聊天气泡展示
+        is AgentEvent.PlannerNotesApplied -> messages
         is AgentEvent.AssistantBlockStart ->
             startAssistantBlock(runId, event, messages, replayEpochMs = replayEpochMs)
         is AgentEvent.AssistantBlockDelta -> when (event.kind) {

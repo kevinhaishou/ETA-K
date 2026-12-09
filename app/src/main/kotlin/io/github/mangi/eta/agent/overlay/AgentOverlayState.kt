@@ -130,6 +130,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         activeTools = emptyList(),
     )
 
+    is AgentEvent.PlannerNotesApplied,
     is AgentEvent.SearchSuggestions,
     is AgentEvent.AssistantBlockEnd,
     is AgentEvent.AssistantReceived,

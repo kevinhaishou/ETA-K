@@ -1,12 +1,13 @@
 package io.github.mangi.eta.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import top.yukonga.miuix.kmp.basic.Text
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -180,37 +181,46 @@ private fun PlannerModelPicker(
         }.getOrDefault(emptyList())
     }
 
-    AlertDialog(
+    GlassDialog(
+        show = true,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = "选择规划模型",
         onDismissRequest = onDismiss,
-        title = { Text("选择规划模型") },
-        text = {
-            Column {
+    ) {
+        Column {
+            Text(
+                text = "规划只做一次、只读文本，建议选便宜且稳定的模型。",
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            if (options.isEmpty()) {
                 Text(
-                    "规划只做一次、只读文本，建议选便宜且稳定的模型。",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "没有可用的模型。请先在模型设置里启用至少一个 provider 和模型。",
+                    style = MiuixTheme.textStyles.footnote2,
                 )
-                Spacer(Modifier.height(8.dp))
-                if (options.isEmpty()) {
+            }
+            options.forEach { (providerId, providerName, models) ->
+                Text(
+                    text = providerName,
+                    style = MiuixTheme.textStyles.footnote2,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                )
+                models.forEach { (modelId, displayName) ->
                     Text(
-                        "没有可用的模型。请先在模型设置里启用至少一个 provider 和模型。",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (modelId == executorLabel) "$displayName（同执行模型）" else displayName,
+                        color = if (modelId == executorLabel) {
+                            MiuixTheme.colorScheme.error
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceContainer
+                        },
+                        style = MiuixTheme.textStyles.body2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(providerId, modelId) }
+                            .padding(vertical = 8.dp),
                     )
                 }
-                options.forEach { (providerId, providerName, models) ->
-                    Text(providerName, style = MaterialTheme.typography.labelMedium)
-                    models.forEach { (modelId, displayName) ->
-                        TextButton(onClick = { onPick(providerId, modelId) }) {
-                            Text(
-                                if (modelId == executorLabel) "$displayName（同执行模型）" else displayName,
-                            )
-                        }
-                    }
-                }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        },
-    )
+        }
+    }
 }

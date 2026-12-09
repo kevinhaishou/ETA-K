@@ -20,10 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +33,7 @@ import io.github.mangi.eta.ui.app.LocalUiStyle
 import io.github.mangi.eta.ui.components.MiuixScaffoldPage
 import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
 import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiTextField
 import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
 import io.github.mangi.eta.ui.screens.characters.CharacterTextField
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +57,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import io.github.mangi.eta.ui.components.coui.CouiSwitchPreference
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 
 /**
@@ -668,7 +666,7 @@ private val PROMPT_MODE_OPTIONS = listOf(
 private enum class ArmorField { PURGE, APPEND, TRIGGERS }
 
 /** 长文本编辑器：帧内容是数千字的提示词，用弹窗 + 多行框直接改。 */
-@androidx.compose.runtime.Composable
+@Composable
 private fun ArmorTextEditor(
     title: String,
     initial: String,
@@ -676,79 +674,93 @@ private fun ArmorTextEditor(
     onSave: (String) -> Unit,
     onReset: () -> Unit,
 ) {
-    var text by remember(title) { mutableStateOf(initial) }
-    androidx.compose.material3.AlertDialog(
+    // TextFieldState 内部持有文本与光标；编辑器只读它的 text 用于保存
+    val textState = remember(title) {
+        androidx.compose.foundation.text.input.TextFieldState(initial)
+    }
+    GlassDialog(
+        show = true,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = title,
         onDismissRequest = onDismiss,
-        title = { androidx.compose.material3.Text(title) },
-        text = {
-            androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.Text(
-                    "共 ${text.length} 字。清空保存等于恢复内置默认。",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+    ) {
+        Column {
+            Text(
+                text = "共 ${textState.text.length} 字。清空并保存等于恢复内置默认。",
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            CouiTextField(
+                state = textState,
+                label = null,
+                singleLine = false,
+                minLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "恢复默认",
+                    color = MiuixTheme.colorScheme.error,
+                    style = MiuixTheme.textStyles.footnote2,
+                    modifier = Modifier
+                        .clickable(onClick = onReset)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
-                androidx.compose.foundation.layout.Spacer(
-                    androidx.compose.ui.Modifier.height(8.dp),
-                )
-                androidx.compose.foundation.text.BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = androidx.compose.ui.Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 160.dp, max = 360.dp)
-                        .border(1.dp, androidx.compose.material3.MaterialTheme.colorScheme.outline)
-                        .padding(8.dp),
-                    textStyle = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = { onSave(text) }) {
-                androidx.compose.material3.Text("保存")
-            }
-        },
-        dismissButton = {
-            androidx.compose.foundation.layout.Row {
-                androidx.compose.material3.TextButton(onClick = onReset) {
-                    androidx.compose.material3.Text("恢复默认")
+                Row {
+                    Text(
+                        text = "取消",
+                        style = MiuixTheme.textStyles.footnote2,
+                        modifier = Modifier
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        text = "保存",
+                        color = MiuixTheme.colorScheme.primary,
+                        style = MiuixTheme.textStyles.footnote2,
+                        modifier = Modifier
+                            .clickable { onSave(textState.text.toString()) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
                 }
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
-                    androidx.compose.material3.Text("取消")
-                }
             }
-        },
-    )
+        }
+    }
 }
 
 /** 重投次数选择：0 表示关闭自动重投。 */
-@androidx.compose.runtime.Composable
+@Composable
 private fun ArmorRetryPicker(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    GlassDialog(
+        show = true,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = "重投次数上限",
         onDismissRequest = onDismiss,
-        title = { androidx.compose.material3.Text("重投次数上限") },
-        text = {
-            androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.Text(
-                    "检测到拒答时，丢弃本轮产出后重发。每次重投都会重新计费，长任务建议 2–3 次。",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+    ) {
+        Column {
+            Text(
+                text = "检测到拒答时，丢弃本轮产出后重发。每次重投都会重新计费，长任务建议 2–3 次。",
+                style = MiuixTheme.textStyles.footnote2,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
+                Text(
+                    text = (if (value == 0) "关闭自动重投" else "$value 次").let {
+                        if (value == current) "✓ $it" else it
+                    },
+                    color = if (value == current) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceContainer,
+                    style = MiuixTheme.textStyles.body2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(value) }
+                        .padding(vertical = 10.dp),
                 )
-                listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
-                    androidx.compose.material3.TextButton(onClick = { onPick(value) }) {
-                        androidx.compose.material3.Text(
-                            (if (value == 0) "0（关闭）" else " $value 次").let {
-                                if (value == current) "✓$it" else it
-                            },
-                        )
-                    }
-                }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                androidx.compose.material3.Text("关闭")
-            }
-        },
-    )
+        }
+    }
 }
 
 private fun presetSummary(content: String): String {

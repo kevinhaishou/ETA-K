@@ -742,6 +742,11 @@ internal object AgentRuntimeWire {
                 putBoolean("terminal_tools", event.terminalTools)
             }
 
+            is AgentEvent.PlannerNotesApplied -> {
+                putString(KEY_TYPE, "planner_notes_applied")
+                putInt("chars", event.chars)
+            }
+
             is AgentEvent.RoundStarted -> {
                 putString(KEY_TYPE, "round_started")
                 putInt("round", event.round)
@@ -932,6 +937,10 @@ internal object AgentRuntimeWire {
             initialImageBytes = bundle.getInt("initial_image_bytes"),
             toolCount = bundle.getInt("tool_count"),
             terminalTools = bundle.getBoolean("terminal_tools"),
+        )
+
+        "planner_notes_applied" -> AgentEvent.PlannerNotesApplied(
+            chars = bundle.getInt("chars"),
         )
 
         "round_started" -> AgentEvent.RoundStarted(

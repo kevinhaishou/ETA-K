@@ -260,7 +260,12 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
-            planProvider = if (rewriteReply || compactOnly) null else ::runSplitPlanner,
+            planProvider = if (rewriteReply || compactOnly) {
+                null
+            } else {
+                // 只把用户诉求传给 AgentLoop，模型配置与 operationId 在这里就地捕获
+                { request -> runSplitPlanner(request, config, operationId) }
+            },
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -295,23 +300,22 @@ internal object AgentModelClient {
      * 提示词与注入格式。两者分开是为了让规划逻辑可单测、也不把 Provider 构造耦合进去。
      * 任何失败都返回 null（分工只是加速手段，不该让主流程报错）。
      */
-    private fun runSplitPlanner(userRequest: String): String? = runCatching {
+    private fun runSplitPlanner(
+        userRequest: String,
+        executorConfig: ModelConfig,
+        operationId: String,
+    ): String? = runCatching {
         // complete() 由 Runtime 在后台线程调用，这里不再嵌套调度器，避免与已有协程上下文互等。
-        // 规划请求本身是阻塞 IO，跑在与主对话相同的后台线程上，不阻塞 UI。
         kotlinx.coroutines.runBlocking {
             val providerId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerProviderId()
             val modelId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerModelId()
             if (providerId.isBlank() || modelId.isBlank()) return@runBlocking null
 
-            val plannerConfig = io.github.mangi.eta.data.repository.RuntimeConfigRepository
-                .oauthRuntimeConfigFor(providerId, modelId)
-                ?: io.github.mangi.eta.data.repository.RuntimeConfigRepository.runtimeConfigFor(modelId)
-                ?: return@runBlocking null
+            val plannerConfig = resolvePlannerConfig(providerId, modelId) ?: return@runBlocking null
 
             // 规划模型与执行模型相同：分工没有意义，直接跳过，省一次请求。
-            val executor = config
-            if (plannerConfig.providerId == executor.providerId &&
-                plannerConfig.model == executor.model
+            if (plannerConfig.providerId == executorConfig.providerId &&
+                plannerConfig.model == executorConfig.model
             ) {
                 return@runBlocking null
             }
@@ -320,7 +324,7 @@ internal object AgentModelClient {
                 sessionKey = operationId,
                 userRequest = userRequest,
                 history = JSONArray(),
-                executorConfig = executor,
+                executorConfig = executorConfig,
                 controller = noopRunControllerForPlanning(),
                 resolvePlanner = { _, _ -> plannerConfig },
                 createProvider = { cfg -> ProviderClientFactory.getClient(cfg) },
@@ -335,7 +339,23 @@ internal object AgentModelClient {
         android.util.Log.w("Eta", "split planning skipped: ${error.javaClass.simpleName}: ${error.message}")
     }.getOrNull()
 
-    /** 规划请求用独立控制器：它不需要中途暂停/插话，也不应被主会话的取消信号误伤。 */
+    /**
+     * 解析规划模型配置。
+     *
+     * OAuth 账号需要 authMode 才能命中（oauthRuntimeConfigFor 三个参数），
+     * 普通 API Key 则走 runtimeConfigFor 按 modelId 查。两者都失败说明模型不可用。
+     */
+    private suspend fun resolvePlannerConfig(providerId: String, modelId: String): ModelConfig? {
+        val provider = io.github.mangi.eta.data.repository.ProviderRepository.providerById(providerId)
+            ?: return null
+        if (io.github.mangi.eta.data.model.ProviderAuthModes.isOAuth(provider.authMode)) {
+            io.github.mangi.eta.data.repository.RuntimeConfigRepository
+                .oauthRuntimeConfigFor(providerId, provider.authMode, modelId)
+                ?.let { return it }
+        }
+        return io.github.mangi.eta.data.repository.RuntimeConfigRepository.runtimeConfigFor(modelId)
+    }
+
     private fun noopRunControllerForPlanning(): AgentRunController = AgentRunController()
 
     /**

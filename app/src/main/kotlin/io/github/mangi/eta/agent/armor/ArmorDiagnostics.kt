@@ -18,6 +18,10 @@ internal object ArmorDiagnostics {
     private val cleanRooms = AtomicLong()
     private val retries = AtomicLong()
     private val filters = AtomicLong()
+    private val stopped = AtomicLong()
+
+    @Volatile
+    private var lastReason: String? = null
 
     @Volatile
     private var target: File? = null
@@ -47,6 +51,19 @@ internal object ArmorDiagnostics {
         flush()
     }
 
+    /** 判定为被拦（服务商过滤或拒绝话术）。 */
+    fun recordIntercept(reason: String) {
+        filters.incrementAndGet()
+        lastReason = reason
+        flush()
+    }
+
+    /** 被拦但重试次数已用尽，本次 run 终止。 */
+    fun recordInterceptStopped() {
+        stopped.incrementAndGet()
+        flush()
+    }
+
     fun recordFilter() {
         filters.incrementAndGet()
         flush()
@@ -63,6 +80,8 @@ internal object ArmorDiagnostics {
         cleanRooms.set(0)
         retries.set(0)
         filters.set(0)
+        stopped.set(0)
+        lastReason = null
         // 重置是用户显式动作，直接落盘，免得还要等下一次合并窗口
         flushNow()
     }
@@ -73,13 +92,14 @@ internal object ArmorDiagnostics {
         "cleanroom" to cleanRooms.get(),
         "retry" to retries.get(),
         "filter" to filters.get(),
+        "stopped" to stopped.get(),
     )
 
     /** 单行摘要，用于设置页副标题。 */
     fun summary(): String {
         val s = snapshot()
         return "装配 ${s["build"]} · 常驻 ${s["sticky"]} · 净室 ${s["cleanroom"]} · " +
-            "重投 ${s["retry"]} · 拦截 ${s["filter"]}"
+            "重投 ${s["retry"]} · 拦截 ${s["filter"]}" + (s["stopped"]?.let { " · 放弃 $it" } ?: "")
     }
 
     fun reportText(): String = snapshot().entries.joinToString("\n") { "${it.key}=${it.value}" }
