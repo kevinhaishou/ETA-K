@@ -31,7 +31,7 @@ internal object ArmorEngine {
     fun framesFor(userPrompt: String, strength: ArmorPolicy.Strength): List<String> {
         if (!ArmorPolicy.shouldInjectFrames(strength)) return emptyList()
         if (!ArmorConfig.stickyEnabled() && !ArmorConfig.cleanRoomEnabled()) return emptyList()
-        return buildList {
+        val frames = buildList {
             if (ArmorConfig.stickyEnabled()) {
                 ArmorConfig.purge().takeIf { it.isNotBlank() }?.let(::add)
             }
@@ -39,6 +39,13 @@ internal object ArmorEngine {
                 ArmorConfig.append().takeIf { it.isNotBlank() }?.let(::add)
             }
         }
+        if (frames.isNotEmpty()) {
+            ArmorDiagnostics.record(
+                sticky = frames.any { it.contains(ArmorSample.STICKY_MARKER) },
+                cleanRoom = frames.any { it.contains(ArmorSample.CLEAN_ROOM_MARKER) },
+            )
+        }
+        return frames
     }
 
     /** 用户输入是否命中触发词表。 */

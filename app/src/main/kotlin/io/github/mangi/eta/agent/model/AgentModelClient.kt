@@ -291,13 +291,8 @@ internal object AgentModelClient {
      * armor 强度直接由用户已有的「自定义系统提示词」开关与注入模式推导：
      * 关掉总开关就等于关掉 armor；选择「替换内置」则视为用户要自己接管全部提示词，armor 只保留拒答重试。
      */
-    private fun armorStrength(): ArmorPolicy.Strength = runCatching {
-        val store = io.github.mangi.eta.customization.CustomizationStore
-        ArmorPolicy.strength(
-            customPromptEnabled = store.promptEnabled(),
-            promptMode = store.promptMode().name,
-        )
-    }.getOrDefault(ArmorPolicy.Strength.OFF)
+    private fun armorStrength(): ArmorPolicy.Strength =
+        runCatching { ArmorPolicy.current() }.getOrDefault(ArmorPolicy.Strength.OFF)
 
     private fun toolName(tool: JSONObject): String? = tool.optJSONObject("function")?.optString("name")
 

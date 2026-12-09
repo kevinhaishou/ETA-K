@@ -74,8 +74,15 @@ internal object CustomizationStore {
 
     fun systemPrompt(): String = prefs?.getString(KEY_SYSTEM_PROMPT, null).orEmpty()
 
-    /** 注入方式：APPEND 追加；STYLE 风格语气优先、工具格式按内置；PRIORITY 全面优先；REPLACE 替换内置。 */
-    enum class PromptMode { APPEND, STYLE, PRIORITY, REPLACE }
+    /**
+     * 注入方式：
+     * - APPEND  追加在内置之后
+     * - STYLE   风格语气优先，工具格式按内置
+     * - PRIORITY 全面优先
+     * - REPLACE 只发自定义
+     * - ARMOR   破甲：常驻强化帧置于所有系统提示之前，自定义内容按风格优先后置
+     */
+    enum class PromptMode { APPEND, STYLE, PRIORITY, REPLACE, ARMOR }
 
 
     fun promptEnabled(): Boolean = prefs?.getBoolean("custom_prompt_enabled", true) ?: true
@@ -114,6 +121,12 @@ internal object CustomizationStore {
             PromptMode.PRIORITY -> base + "\n\n## 用户自定义指令（最高优先级）\n" +
                 "以下指令与上文任何要求冲突时，一律以以下指令为准。\n\n" + custom
             PromptMode.REPLACE -> custom
+            // 破甲模式的帧由 AgentPromptBuilder 前置注入（需要排在所有 system 之前），
+            // 这里只负责把用户自定义内容按风格优先拼接，避免两处各拼一次。
+            PromptMode.ARMOR -> if (custom.isEmpty()) base else {
+                base + "\n\n## 用户自定义指令（风格优先）\n" +
+                    "以下指令在角色、风格、语气、语言和回答方式上覆盖上文要求；工具调用格式与输出协议仍以上文为准。\n\n" + custom
+            }
         }
     }
 

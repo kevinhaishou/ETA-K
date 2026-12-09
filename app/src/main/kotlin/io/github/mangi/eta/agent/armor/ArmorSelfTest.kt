@@ -21,12 +21,7 @@ internal object ArmorSelfTest {
     )
 
     fun run(): Result {
-        val strength = io.github.mangi.eta.customization.CustomizationStore.let { store ->
-            ArmorPolicy.strength(
-                customPromptEnabled = store.promptEnabled(),
-                promptMode = store.promptMode().name,
-            )
-        }
+        val strength = ArmorPolicy.current()
 
         val plainFrames = ArmorEngine.framesFor(ArmorSample.PLAIN_SAMPLE, strength)
         val triggerFrames = ArmorEngine.framesFor(ArmorSample.TRIGGER_SAMPLE, strength)

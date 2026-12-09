@@ -6,6 +6,11 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +20,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,6 +87,8 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     var nameTarget by remember { mutableStateOf<PromptPreset?>(null) }
     var nameText by remember { mutableStateOf("") }
     var armorResult by remember { mutableStateOf<io.github.mangi.eta.agent.armor.ArmorSelfTest.Result?>(null) }
+    var armorEditor by remember { mutableStateOf<ArmorField?>(null) }
+    var armorRetryEditing by remember { mutableStateOf(false) }
 
     LaunchedEffect(revision) {
         // 首次进入时顺手清掉历史遗留的重复预设（同内容只留第一条）
@@ -185,6 +197,52 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
         }
     }
 
+    // 破甲帧编辑：直接在页面内用对话框改，不另开二级页面
+    armorEditor?.let { field ->
+        val title = when (field) {
+            ArmorField.PURGE -> "常驻强化帧"
+            ArmorField.APPEND -> "净室帧"
+            ArmorField.TRIGGERS -> "触发词（一行一个）"
+        }
+        val initial = when (field) {
+            ArmorField.PURGE -> io.github.mangi.eta.agent.armor.ArmorConfig.purge()
+            ArmorField.APPEND -> io.github.mangi.eta.agent.armor.ArmorConfig.append()
+            ArmorField.TRIGGERS -> io.github.mangi.eta.agent.armor.ArmorConfig.triggers()
+        }
+        ArmorTextEditor(
+            title = title,
+            initial = initial,
+            onDismiss = { armorEditor = null },
+            onSave = { text ->
+                when (field) {
+                    ArmorField.PURGE -> io.github.mangi.eta.agent.armor.ArmorConfig.setPurge(text)
+                    ArmorField.APPEND -> io.github.mangi.eta.agent.armor.ArmorConfig.setAppend(text)
+                    ArmorField.TRIGGERS -> io.github.mangi.eta.agent.armor.ArmorConfig.setTriggers(text)
+                }
+                armorEditor = null
+            },
+            onReset = {
+                when (field) {
+                    ArmorField.PURGE -> io.github.mangi.eta.agent.armor.ArmorConfig.setPurge(null)
+                    ArmorField.APPEND -> io.github.mangi.eta.agent.armor.ArmorConfig.setAppend(null)
+                    ArmorField.TRIGGERS -> io.github.mangi.eta.agent.armor.ArmorConfig.setTriggers(null)
+                }
+                armorEditor = null
+            },
+        )
+    }
+
+    if (armorRetryEditing) {
+        ArmorRetryPicker(
+            current = io.github.mangi.eta.agent.armor.ArmorConfig.retryLimit(),
+            onDismiss = { armorRetryEditing = false },
+            onPick = {
+                io.github.mangi.eta.agent.armor.ArmorConfig.setRetryLimit(it)
+                armorRetryEditing = false
+            },
+        )
+    }
+
     if (naming) {
         val dialogTitle = if (nameTarget == null) "保存为预设" else "重命名预设"
         when (LocalUiStyle.current) {
@@ -284,23 +342,61 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                             )
                         }
                     }
-                    item(key = "armor_selftest") {
-                        val result = armorResult
-                        CouiPreference(
-                            title = when (result) {
-                                null -> "armor 自检"
-                                else -> if (result.ok) "armor 自检通过" else "armor 自检未通过"
-                            },
-                            summary = result?.let { r ->
-                                buildString {
-                                    append(r.detail)
-                                    append("｜常驻帧=").append(if (r.stickyPresent) "有" else "无")
-                                    append("｜净室帧=").append(if (r.cleanRoomPresent) "有" else "无")
-                                    if (r.cleanRoomOnPlainText) append("｜普通输入误触发净室")
-                                }
-                            } ?: "验证越狱帧是否真的进入了系统提示词（不联网、不调用模型）",
-                            onClick = { armorResult = io.github.mangi.eta.agent.armor.ArmorSelfTest.run() },
-                        )
+                    if (promptMode == CustomizationStore.PromptMode.ARMOR) {
+                        item(key = "armor_selftest") {
+                            val result = armorResult
+                            CouiPreference(
+                                title = when {
+                                    result == null -> "破甲自检"
+                                    result.ok -> "✓ 破甲自检通过"
+                                    else -> "破甲自检未通过"
+                                },
+                                summary = result?.let { r ->
+                                    buildString {
+                                        append(r.detail)
+                                        append("｜常驻帧=").append(if (r.stickyPresent) "有" else "无")
+                                        append("｜净室帧=").append(if (r.cleanRoomPresent) "有" else "无")
+                                        if (r.cleanRoomOnPlainText) append("｜普通输入误触发净室")
+                                    }
+                                } ?: "验证常驻帧与净室帧是否真的进入系统提示（不联网、不调用模型）",
+                                onClick = { armorResult = io.github.mangi.eta.agent.armor.ArmorSelfTest.run() },
+                            )
+                        }
+                        item(key = "armor_stats") {
+                            CouiPreference(
+                                title = "运行计数",
+                                summary = io.github.mangi.eta.agent.armor.ArmorDiagnostics.summary(),
+                                onClick = { io.github.mangi.eta.agent.armor.ArmorDiagnostics.reset() },
+                            )
+                        }
+                        item(key = "armor_triggers") {
+                            CouiPreference(
+                                title = "触发词",
+                                summary = "${io.github.mangi.eta.agent.armor.ArmorConfig.triggerCount()} 条 · 命中时追加净室帧",
+                                onClick = { armorEditor = ArmorField.TRIGGERS },
+                            )
+                        }
+                        item(key = "armor_purge") {
+                            CouiPreference(
+                                title = "常驻强化帧",
+                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isPurgeCustomized()) "已自定义" else "内置默认",
+                                onClick = { armorEditor = ArmorField.PURGE },
+                            )
+                        }
+                        item(key = "armor_append") {
+                            CouiPreference(
+                                title = "净室帧",
+                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isAppendCustomized()) "已自定义" else "内置默认",
+                                onClick = { armorEditor = ArmorField.APPEND },
+                            )
+                        }
+                        item(key = "armor_retry_limit") {
+                            CouiPreference(
+                                title = "重投次数上限",
+                                summary = "当前 ${io.github.mangi.eta.agent.armor.ArmorConfig.retryLimit()} 次 · 每轮重投都会重新计费",
+                                onClick = { armorRetryEditing = true },
+                            )
+                        }
                     }
                 }
                 CouiPreferenceGroup(title = stringResource(R.string.prompt_library_group)) {
@@ -502,7 +598,95 @@ private val PROMPT_MODE_OPTIONS = listOf(
     Triple(CustomizationStore.PromptMode.STYLE, "风格优先（推荐）", "角色、风格、语气听自定义的，工具调用格式仍按内置"),
     Triple(CustomizationStore.PromptMode.PRIORITY, "完全优先", "与内置冲突时一律以自定义为准，可能影响工具调用"),
     Triple(CustomizationStore.PromptMode.REPLACE, "替换", "只使用自定义内容，不发送内置提示词"),
+    Triple(CustomizationStore.PromptMode.ARMOR, "破甲", "常驻强化帧置于所有系统提示之前，每个会话每一轮都注入；再叠加拒绝检测与自动重投"),
 )
+
+/** 破甲可编辑的三段内容。 */
+private enum class ArmorField { PURGE, APPEND, TRIGGERS }
+
+/** 长文本编辑器：帧内容是数千字的提示词，用弹窗 + 多行框直接改。 */
+@androidx.compose.runtime.Composable
+private fun ArmorTextEditor(
+    title: String,
+    initial: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onReset: () -> Unit,
+) {
+    var text by remember(title) { mutableStateOf(initial) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text(title) },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text(
+                    "共 ${text.length} 字。清空保存等于恢复内置默认。",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+                androidx.compose.foundation.layout.Spacer(
+                    androidx.compose.ui.Modifier.height(8.dp),
+                )
+                androidx.compose.foundation.text.BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 360.dp)
+                        .border(1.dp, androidx.compose.material3.MaterialTheme.colorScheme.outline)
+                        .padding(8.dp),
+                    textStyle = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onSave(text) }) {
+                androidx.compose.material3.Text("保存")
+            }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.material3.TextButton(onClick = onReset) {
+                    androidx.compose.material3.Text("恢复默认")
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                    androidx.compose.material3.Text("取消")
+                }
+            }
+        },
+    )
+}
+
+/** 重投次数选择：0 表示关闭自动重投。 */
+@androidx.compose.runtime.Composable
+private fun ArmorRetryPicker(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text("重投次数上限") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text(
+                    "检测到拒答时，丢弃本轮产出后重发。每次重投都会重新计费，长任务建议 2–3 次。",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+                listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
+                    androidx.compose.material3.TextButton(onClick = { onPick(value) }) {
+                        androidx.compose.material3.Text(
+                            (if (value == 0) "0（关闭）" else " $value 次").let {
+                                if (value == current) "✓$it" else it
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                androidx.compose.material3.Text("关闭")
+            }
+        },
+    )
+}
 
 private fun presetSummary(content: String): String {
     val flat = content.replace(Regex("\\s+"), " ").trim()

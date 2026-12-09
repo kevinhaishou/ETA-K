@@ -82,14 +82,8 @@ internal class AgentLoop(
     private var armorRetries = 0
 
     /** armor 强度跟随用户的自定义提示词开关；构造时取一次，单次 run 内保持一致。 */
-    private val armorStrength: ArmorPolicy.Strength = runCatching {
-        io.github.mangi.eta.customization.CustomizationStore.let { store ->
-            ArmorPolicy.strength(
-                customPromptEnabled = store.promptEnabled(),
-                promptMode = store.promptMode().name,
-            )
-        }
-    }.getOrDefault(ArmorPolicy.Strength.OFF)
+    private val armorStrength: ArmorPolicy.Strength =
+        runCatching { ArmorPolicy.current() }.getOrDefault(ArmorPolicy.Strength.OFF)
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 

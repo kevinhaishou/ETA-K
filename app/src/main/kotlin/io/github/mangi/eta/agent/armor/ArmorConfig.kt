@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * armor 引擎的运行期配置。
+ * armor 引擎运行期配置。
  *
- * 存储独立于上游 SettingsDataStore 与 CustomizationStore，新增键不修改上游数据类；
- * 提示词内容与触发词表可以由 CustomizationStore 侧覆盖，引擎只读生效值。
+ * 存储独立于上游 SettingsDataStore 与 CustomizationStore，新增键不修改上游数据类。
+ * 与 mod 版差异：mod 有独立的 sticky/cleanroom/retry 三个持久开关；这里主开关统一由
+ * 「启用自定义提示词」表达（见 ArmorPolicy），本类只保留内容与重投上限等细粒度配置，
+ * 避免出现两套总开关互相打架。
  */
 internal object ArmorConfig {
     private const val PREFS_NAME = "eta_agent_armor"
@@ -38,10 +40,12 @@ internal object ArmorConfig {
         if (prefs != null) return
         synchronized(this) {
             if (prefs != null) return
-            prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val app = context.applicationContext
+            prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .also { persisted ->
                     persisted.registerOnSharedPreferenceChangeListener { _, _ -> invalidate() }
                 }
+            ArmorDiagnostics.init(app.filesDir)
         }
     }
 
@@ -61,7 +65,7 @@ internal object ArmorConfig {
         (prefs?.getInt(KEY_RETRY_LIMIT, DEFAULT_RETRY_LIMIT) ?: DEFAULT_RETRY_LIMIT)
             .coerceIn(0, MAX_RETRY_LIMIT)
 
-    /** sticky 帧正文；用户清空则回落内置默认。 */
+    /** 常驻帧正文；用户清空则回落内置默认。 */
     fun purge(): String = purgeCache ?: run {
         val value = prefs?.getString(KEY_PURGE, null)
             ?.trim()
@@ -106,7 +110,7 @@ internal object ArmorConfig {
         prefs?.edit()?.putInt(KEY_RETRY_LIMIT, value.coerceIn(0, MAX_RETRY_LIMIT))?.apply()
     }
 
-    /** 传空串等于恢复内置默认。 */
+    /** 传空等于恢复内置默认。 */
     fun setPurge(value: String?) {
         prefs?.edit()?.putString(KEY_PURGE, value.orEmpty().trim())?.apply()
         invalidate()
@@ -122,6 +126,15 @@ internal object ArmorConfig {
         invalidate()
     }
 
-    /** 引擎是否可能在任意一轮介入；全关时跳过所有开销。 */
-    fun effectivelyEnabled(): Boolean = stickyEnabled() || cleanRoomEnabled() || retryEnabled()
+    /** 内容是否已被用户改动（用于页面显示「已自定义」）。 */
+    fun isPurgeCustomized(): Boolean = purge() != ArmorPrompts.DEFAULT_PURGE
+
+    fun isAppendCustomized(): Boolean = append() != ArmorPrompts.DEFAULT_APPEND
+
+    fun isTriggersCustomized(): Boolean = triggers() != ArmorPrompts.DEFAULT_TRIGGERS
+
+    /** 触发词条数（不含注释与空行）。 */
+    fun triggerCount(): Int = triggers().lineSequence()
+        .map { it.trim() }
+        .count { it.isNotEmpty() && !it.startsWith("#") }
 }
