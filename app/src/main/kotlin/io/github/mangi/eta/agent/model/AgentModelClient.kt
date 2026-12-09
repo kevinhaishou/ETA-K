@@ -260,6 +260,7 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            planProvider = if (rewriteReply || compactOnly) null else ::runSplitPlanner,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -286,6 +287,40 @@ internal object AgentModelClient {
             ),
         )
     }
+
+    /**
+     * 分工模式的规划阶段。
+     *
+     * 这里负责把「规划模型」的配置解析出来并真正发出一次请求；SplitPlanner 只管
+     * 提示词与注入格式。两者分开是为了让规划逻辑可单测、也不把 Provider 构造耦合进去。
+     * 任何失败都返回 null（分工只是加速手段，不该让主流程报错）。
+     */
+    private fun runSplitPlanner(userRequest: String): String? = runCatching {
+        val plannerConfig = kotlinx.coroutines.runBlocking {
+            val providerId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerProviderId()
+            val modelId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerModelId()
+            io.github.mangi.eta.data.repository.RuntimeConfigRepository
+                .oauthRuntimeConfigFor(providerId, modelId)
+                ?: io.github.mangi.eta.data.repository.RuntimeConfigRepository.runtimeConfigFor(modelId)
+        } ?: return null
+        val plan = io.github.mangi.eta.agent.planning.SplitPlanner.plan(
+            sessionKey = currentSessionKey(),
+            userRequest = userRequest,
+            history = JSONArray(),
+            executorConfig = loadConfig(),
+            controller = noopRunControllerForPlanning(),
+            resolvePlanner = { _, _ -> plannerConfig },  // 已在上方解析完成
+            createProvider = { cfg -> ProviderClientFactory.getClient(cfg) },
+        ) ?: return null
+        io.github.mangi.eta.agent.planning.SplitPlanner
+            .plannerNotesMessage(plan)
+            .optString("content")
+    }.getOrNull()
+
+    private fun currentSessionKey(): String = "split-plan"
+
+    /** 规划请求用独立控制器：它不需要中途暂停/插话，也不应被主会话的取消信号误伤。 */
+    private fun noopRunControllerForPlanning(): AgentRunController = AgentRunController()
 
     /**
      * armor 强度直接由用户已有的「自定义系统提示词」开关与注入模式推导：

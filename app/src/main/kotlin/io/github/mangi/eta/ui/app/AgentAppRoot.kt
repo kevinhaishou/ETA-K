@@ -911,6 +911,9 @@ fun AgentAppRoot(
                 entry<AppRoute.CustomSystemPrompt>(swipeDismiss = swipeDismiss) {
                     CustomSystemPromptScreen(onBack = ::popRoute)
                 }
+                entry<AppRoute.SplitPlan>(swipeDismiss = swipeDismiss) {
+                    io.github.mangi.eta.ui.SplitPlanScreen(onBack = ::popRoute)
+                }
                 entry<AppRoute.DataBackup>(swipeDismiss = swipeDismiss) {
                     DataBackupScreen(
                         context = context,

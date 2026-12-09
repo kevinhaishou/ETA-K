@@ -20,6 +20,28 @@ private const val USER_SOURCE = USER_SKILL_SOURCE
 private const val INSTALL_STATE_INSTALLED = "installed"
 private const val INSTALL_STATE_REMOVED_BUILTIN = "removed_builtin"
 
+/**
+ * 内置技能默认是否启用。
+ *
+ * 技能索引会整段进入系统提示，70 个全开每轮要多烧上万字符，还会稀释指令权重。
+ * 因此只默认启用通用能力；逆向/安全/写作等重技能由用户在技能管理页按需打开。
+ */
+private val BUILTIN_DEFAULT_ENABLED = setOf(
+    "self-improving-agent",
+    "skill-creator",
+    "skill-installer",
+    "web-research",
+    "writing-guidelines",
+    "data-analysis",
+    "research-rigor",
+    "pdf",
+    "docx",
+    "xlsx",
+    "pptx",
+)
+
+private fun builtinDefaultEnabled(skillId: String): Boolean = skillId in BUILTIN_DEFAULT_ENABLED
+
 internal fun isSafeBuiltinSkillInstallation(targetDir: File): Boolean {
     val skillFile = File(targetDir, "SKILL.md")
     return !Files.isSymbolicLink(targetDir.toPath()) &&
@@ -163,7 +185,7 @@ private class BuiltinSkillAssetStore(
                 return@forEach
             }
             registry[builtin.id] = SkillRegistryEntry(
-                enabled = true,
+                enabled = builtinDefaultEnabled(builtin.id),
                 source = BUILTIN_SOURCE,
                 installState = INSTALL_STATE_INSTALLED,
             )
@@ -178,7 +200,11 @@ private class BuiltinSkillAssetStore(
         installBuiltinInternal(builtin)
         registryStore.set(
             skillId,
-            SkillRegistryEntry(enabled = true, source = BUILTIN_SOURCE, installState = INSTALL_STATE_INSTALLED),
+            SkillRegistryEntry(
+                enabled = true,
+                source = BUILTIN_SOURCE,
+                installState = INSTALL_STATE_INSTALLED,
+            ),
         )
     }
 

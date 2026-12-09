@@ -54,6 +54,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         Prefs.initLocal(this)
         CustomizationStore.init(this)
         io.github.mangi.eta.agent.armor.ArmorConfig.init(this)
+        io.github.mangi.eta.agent.planning.SplitPlanConfig.init(this)
         AppStrings.init(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return

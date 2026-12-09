@@ -89,6 +89,8 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     var armorResult by remember { mutableStateOf<io.github.mangi.eta.agent.armor.ArmorSelfTest.Result?>(null) }
     var armorEditor by remember { mutableStateOf<ArmorField?>(null) }
     var armorRetryEditing by remember { mutableStateOf(false) }
+    // 预览用样本：取当前草稿的前 200 字判断触发词，避免预览与实际请求脱节
+    val armorPreviewSample = remember(draft) { draft.take(200) }
 
     LaunchedEffect(revision) {
         // 首次进入时顺手清掉历史遗留的重复预设（同内容只留第一条）
@@ -172,7 +174,24 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(previewing, revision) {
         if (previewing) {
             val builtin = runCatching { io.github.mangi.eta.data.repository.RuntimeConfigRepository.selectedProvider()?.systemPrompt.orEmpty() }.getOrDefault("")
-            previewText = "【第一段 · 可自定义】\n" + CustomizationStore.composeSystemPrompt(builtin).ifBlank { "（为空，不发送）" } + "\n\n【第二段 · 运行时附加，不可修改】\n每次请求时自动生成：当前模型名、手机操作与工具使用规则，以及 Root、技能、记忆等上下文。内容随会话状态变化，此处不展开。\n\n注：角色扮演会话中不发送第一段。"
+            val armor = io.github.mangi.eta.agent.armor.ArmorPolicy.current()
+            val frames = io.github.mangi.eta.agent.armor.ArmorEngine.framesFor(armorPreviewSample, armor)
+            previewText = buildString {
+                if (frames.isNotEmpty()) {
+                    append("【第零段 · 破甲前置帧】\n")
+                    frames.forEachIndexed { index, frame ->
+                        append("─ 帧 ").append(index + 1).append("（").append(frame.length).append(" 字）─\n")
+                        append(frame)
+                        append("\n\n")
+                    }
+                }
+                append("【第一段 · 可自定义】\n")
+                append(CustomizationStore.composeSystemPrompt(builtin).ifBlank { "（为空，不发送）" })
+                append("\n\n【第二段 · 运行时附加，不可修改】\n")
+                append("每次请求时自动生成：当前模型名、手机操作与工具使用规则，以及 Root、技能、记忆等上下文。")
+                append("内容随会话状态变化，此处不展开。\n\n")
+                append("注：角色扮演会话中不发送第一段；破甲帧按当前注入方式决定是否出现。")
+            }
         }
     }
     if (confirmReplace || previewing) {

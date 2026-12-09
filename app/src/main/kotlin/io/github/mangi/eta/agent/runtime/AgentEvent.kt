@@ -64,6 +64,11 @@ internal sealed interface AgentEvent {
             "run_started images=$initialImages, image_bytes=$initialImageBytes, tools=$toolCount, terminal=$terminalTools"
     }
 
+    /** 分工模式已把规划方案注入上下文。 */
+    data class PlannerNotesApplied(val chars: Int) : AgentEvent {
+        override fun toLogLine(): String = "planner_notes_applied chars=$chars"
+    }
+
     data class RoundStarted(
         val round: Int,
         val messageCount: Int

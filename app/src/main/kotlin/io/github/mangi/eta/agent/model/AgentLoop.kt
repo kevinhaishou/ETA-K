@@ -46,6 +46,8 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
+    /** 分工模式的规划钩子：返回方案文本（已格式化）；null 表示不规划。由调用方提供，避免这里耦合 Provider 构造。 */
+    private val planProvider: ((String) -> String?)? = null,
 ) {
     data class Result(
         val content: String,
@@ -136,6 +138,21 @@ internal class AgentLoop(
 
     fun run(): Result {
         var round = 1
+
+        // 分工模式：只在首轮、且允许工具的对话轮规划一次。方案作为独立 user 消息插在
+        // 用户诉求之后，不进系统提示，以免击穿提示缓存。
+        if (purpose.allowsTools) {
+            runCatching {
+                planProvider?.invoke(userRequestText())?.takeIf { it.isNotBlank() }?.let { notes ->
+                    appendMessageBeforePendingObservation(
+                        AgentConversationCodec.userTextMessage(notes)
+                            .put("_eta_message_id", "user-$operationId-planner")
+                            .put("_eta_planner_notes", true),
+                    )
+                    onEvent(AgentEvent.PlannerNotesApplied(notes.length))
+                }
+            }
+        }
 
         while (true) {
             runController.throwIfCancelled()
@@ -473,6 +490,18 @@ internal class AgentLoop(
                 ),
             )
         }
+    }
+
+    /** 取本轮用户原始诉求：messages 里最后一条用户消息，去掉截图附件。 */
+    private fun userRequestText(): String {
+        for (index in messages.length() - 1 downTo 0) {
+            val item = messages.optJSONObject(index) ?: continue
+            if (item.optString("role") != "user") continue
+            if (item.optBoolean("_eta_steering") || item.optBoolean("_eta_planner_notes")) continue
+            val content = item.optString("content").trim()
+            if (content.isNotEmpty()) return content
+        }
+        return ""
     }
 
     private fun appendPendingSteeringMessage(): Boolean {

@@ -962,6 +962,14 @@ private fun SettingsPageContent(
                     }
                     item {
                         CouiPreference(
+                            title = "分工模式",
+                            summary = "先让规划模型整理方案，再由执行模型动手；规划只做一次",
+                            icon = { CouiSettingsIcon(Icons.Rounded.AccountTree, SettingsIconColors.Green) },
+                            onClick = { onNavigate(AppRoute.SplitPlan) },
+                        )
+                    }
+                    item {
+                        CouiPreference(
                             title = stringResource(R.string.speech_settings_title),
                             icon = { CouiSettingsIcon(Icons.Rounded.Mic, SettingsIconColors.Blue) },
                             onClick = { onNavigate(AppRoute.SpeechSettings) },
@@ -1414,6 +1422,11 @@ private fun SettingsPageContent(
                                 )
                             },
                             onClick = { onNavigate(AppRoute.CustomSystemPrompt) },
+                        )
+                        ArrowPreference(
+                            title = "分工模式",
+                            startAction = { SettingsIcon(Icons.Rounded.AccountTree) },
+                            onClick = { onNavigate(AppRoute.SplitPlan) },
                         )
                         ArrowPreference(
                             title = stringResource(R.string.speech_settings_title),

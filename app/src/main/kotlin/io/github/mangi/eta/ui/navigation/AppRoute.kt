@@ -65,6 +65,7 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data object CustomSystemPrompt : AppRoute
+    data object SplitPlan : AppRoute
 
     @Serializable
     data object SpeechSettings : AppRoute
