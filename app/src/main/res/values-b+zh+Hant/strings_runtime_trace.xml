@@ -666,6 +666,7 @@
     <string name="loop_err_empty_response_reason">模型介面第 %1$d 輪回傳為空：%2$s</string>
     <string name="loop_err_content_filter">模型供應商攔截了本次回覆，未完成的內容已捨棄。請修改或刪除觸發攔截的請求後重試，或改用其他模型。</string>
     <string name="loop_err_content_filter_detail">模型供應商攔截了本次回覆，未完成的內容已捨棄。供應商說明：%1$s請修改或刪除觸發攔截的請求後重試，或改用其他模型。</string>
+    <string name="loop_err_refusal_exhausted">模型連續拒絕本次請求，自動重試已達上限（%1$d 次）。請改寫請求或改用其他模型。</string>
     <string name="loop_err_output_limit">模型輸出額度已耗盡但未產生正文，請檢查輸出上限或降低思考強度。</string>
     <string name="loop_err_empty_model_response">模型未回傳正文或工具呼叫，請檢查供應商狀態。</string>
 

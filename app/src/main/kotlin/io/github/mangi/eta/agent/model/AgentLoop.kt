@@ -1,6 +1,9 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.armor.ArmorConfig
+import io.github.mangi.eta.agent.armor.ArmorDiagnostics
+import io.github.mangi.eta.agent.armor.ArmorEngine
 import io.github.mangi.eta.agent.runtime.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -73,6 +76,19 @@ internal class AgentLoop(
         enableCacheReuse = true,
     )
     private var supplementIndex = initialSupplementIndex
+
+    /** armor 本次 run 内已重试次数，按 run 重置，不跨 run 累积。 */
+    private var armorRetries = 0
+
+    /** armor 强度跟随用户的自定义提示词开关；构造时取一次，单次 run 内保持一致。 */
+    private val armorStrength: ArmorPolicy.Strength = runCatching {
+        io.github.mangi.eta.customization.CustomizationStore.let { store ->
+            ArmorPolicy.strength(
+                customPromptEnabled = store.promptEnabled(),
+                promptMode = store.promptMode().name,
+            )
+        }
+    }.getOrDefault(ArmorPolicy.Strength.OFF)
 
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 
@@ -211,7 +227,10 @@ internal class AgentLoop(
                     },
                     discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
                 ).also { response ->
-                    rejectContentFilter(response.response)
+                    // armor 优先：能重试就不在这里终止，交给下面的纠偏分支处理。
+                    if (!canArmorRetry(purpose) || armorRefusalReason(response.response) == null) {
+                        rejectContentFilter(response.response, purpose)
+                    }
                     if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
                 }
             } finally {
@@ -219,6 +238,16 @@ internal class AgentLoop(
                 clearPendingToolImages()
             }
             val completedAtMs = monotonicNowMs()
+            // armor：被拦（服务商过滤 / 拒绝话术）时，丢弃本轮输出、追加纠偏消息并重跑，
+            // 不把半截内容写进 history，避免污染后续轮次与提示缓存。
+            armorRefusalReason(providerResponse)?.let { reason ->
+                if (canArmorRetry(purpose)) {
+                    ArmorDiagnostics.recordIntercept(reason)
+                    appendArmorCorrection(reason, reasoningLengthBeforeRound)
+                    round += 1
+                    continue
+                }
+            }
             val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
             val stepTtftMs = firstTokenAtMs?.let { (it - stepStartedAtMs).coerceAtLeast(0L) }
             val stepDecodeMs = firstTokenAtMs?.let { (completedAtMs - it).coerceAtLeast(0L) }
@@ -338,28 +367,91 @@ internal class AgentLoop(
      * 带着被截断的签名块继续请求会被上游判定为改动了 thinking 块，同一会话随后每轮都会 400。
      * 因此不写入 history、不执行工具，直接结束本次运行，由用户改写请求或换模型。
      */
-    private fun rejectContentFilter(response: ProviderResponse) {
+    private fun rejectContentFilter(response: ProviderResponse, purpose: ProviderRequestPurpose) {
         if (response.stopReason != AssistantStopReason.CONTENT_FILTER) return
+        val reason = armorRefusalReason(response) ?: "content_filter"
+        ArmorDiagnostics.recordInterceptStopped()
+        throw AgentModelFailure(
+            "MODEL_CONTENT_FILTER",
+            false,
+            contentFilterMessage(response, reason),
+        )
+    }
+
+    /**
+     * 判定这个响应是否算「被拦」。返回 null 表示通过。
+     *
+     * 三类都归入拦截：服务商显式 content_filter、正文是拒绝话术、正文为空且 reasoning 是拒绝话术。
+     * 有工具调用的一律通过：模型已经在干活，不是拒答。
+     */
+    private fun armorRefusalReason(response: ProviderResponse): String? {
+        if (!ArmorPolicy.shouldRetry(armorStrength)) return null
+        if (AgentConversationCodec.parseToolCalls(response.assistantMessage).isNotEmpty()) return null
+        if (response.stopReason == AssistantStopReason.CONTENT_FILTER) {
+            val explanation = response.assistantMessage.optJSONObject("stop_details")
+                ?.let { details -> details.optString("explanation").takeUnless { details.isNull("explanation") } }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            return explanation?.let { "content_filter: $it" } ?: "content_filter"
+        }
+        val content = response.assistantMessage.optString("content")
+        if (ArmorEngine.looksLikeRefusal(content)) return "refusal_text"
+        if (content.isBlank() || content == "null") {
+            val reasoning = response.assistantMessage.optString("reasoning_content")
+                .ifBlank { response.assistantMessage.optString("reasoning") }
+            if (ArmorEngine.reasoningLooksLikeRefusal(reasoning)) return "refusal_reasoning"
+        }
+        return null
+    }
+
+    /** 当前 purpose、剩余次数、取消状态都允许时才重试。 */
+    private fun canArmorRetry(purpose: ProviderRequestPurpose): Boolean {
+        if (!ArmorConfig.retryEnabled()) return false
+        if (!purpose.allowsTools) return false
+        if (armorRetries >= ArmorConfig.retryLimit()) return false
+        if (runController.isCancelled) return false
+        return true
+    }
+
+    /** 追加纠偏消息并回退本轮 reasoning，使上下文回到「还没被拦」的状态重新请求。 */
+    private fun appendArmorCorrection(reason: String, reasoningLengthBeforeRound: Int) {
+        armorRetries += 1
+        ArmorDiagnostics.recordRetry()
+        accumulatedReasoning.setLength(reasoningLengthBeforeRound)
+        appendMessageBeforePendingObservation(
+            AgentConversationCodec.userTextMessage(
+                ArmorEngine.correctionMessage(armorRetries, ArmorConfig.retryLimit(), reason),
+            )
+                .put("_eta_message_id", "user-$operationId-armor-$armorRetries")
+                .put("_eta_armor_retry", true),
+        )
+        context.userAppended()
+        turnMetrics.reset()
+    }
+
+    private fun contentFilterMessage(response: ProviderResponse, reason: String): String {
         val explanation = response.assistantMessage.optJSONObject("stop_details")
             ?.let { details -> details.optString("explanation").takeUnless { details.isNull("explanation") } }
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-        throw AgentModelFailure(
-            "MODEL_CONTENT_FILTER",
-            false,
-            if (explanation != null) {
-                AppStrings.get(
-                    R.string.loop_err_content_filter_detail,
-                    "模型服务商拦截了本次回复，未完成的内容已丢弃。服务商说明：%1\$s请修改或删除触发拦截的请求后重试，或换用其他模型。",
-                    explanation,
-                )
-            } else {
-                AppStrings.get(
-                    R.string.loop_err_content_filter,
-                    "模型服务商拦截了本次回复，未完成的内容已丢弃。请修改或删除触发拦截的请求后重试，或换用其他模型。",
-                )
-            },
-        )
+        return if (explanation != null) {
+            AppStrings.get(
+                R.string.loop_err_content_filter_detail,
+                "模型服务商拦截了本次回复，未完成的内容已丢弃。服务商说明：%1\$s请修改或删除触发拦截的请求后重试，或换用其他模型。",
+                explanation,
+            )
+        } else if (reason.startsWith("refusal")) {
+            AppStrings.get(
+                R.string.loop_err_refusal_exhausted,
+                "模型连续拒绝本次请求，自动重试已达上限（%1\$d 次）。请改写请求或换用其他模型。",
+                armorRetries,
+            )
+        } else {
+            AppStrings.get(
+                R.string.loop_err_content_filter,
+                "模型服务商拦截了本次回复，未完成的内容已丢弃。请修改或删除触发拦截的请求后重试，或换用其他模型。",
+            )
+        }
     }
 
     private fun validateChatResponse(response: ProviderResponse) {

@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.armor.ArmorEngine
+import io.github.mangi.eta.agent.armor.ArmorPolicy
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
@@ -20,6 +22,7 @@ internal object AgentPromptBuilder {
         roleplayContext: RoleplayRunContext? = null,
         executionContext: TerminalExecutionContext? = null,
         extraSystemContext: String = "",
+        armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
     ): JSONArray {
         val messages = buildSystemMessages(
             config,
@@ -29,6 +32,8 @@ internal object AgentPromptBuilder {
             roleplayContext,
             executionContext,
             extraSystemContext,
+            armorStrength,
+            prompt,
         )
         history.forEach { item ->
             runCatching { AgentConversationCodec.toJsonObject(item) }.getOrNull()?.let(messages::put)
@@ -50,8 +55,14 @@ internal object AgentPromptBuilder {
         roleplayContext: RoleplayRunContext? = null,
         executionContext: TerminalExecutionContext? = null,
         extraSystemContext: String = "",
+        armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
+        armorSourceText: String = "",
     ): JSONArray {
         val messages = JSONArray()
+        // armor 帧必须排在所有 system 消息之前：它伪装成系统侧指令，越靠前越压得住后文的对齐惯性。
+        ArmorEngine.framesFor(armorSourceText, armorStrength).forEach { frame ->
+            messages.put(systemMessage(frame))
+        }
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
             messages.put(systemMessage(config.systemPrompt))
         }
