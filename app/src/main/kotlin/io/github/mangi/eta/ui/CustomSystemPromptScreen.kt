@@ -87,8 +87,20 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     var armorResult by remember { mutableStateOf<io.github.mangi.eta.agent.armor.ArmorSelfTest.Result?>(null) }
     var armorEditor by remember { mutableStateOf<ArmorField?>(null) }
     var armorRetryEditing by remember { mutableStateOf(false) }
+    // armor 的配置存在独立 prefs，不是 Compose 状态；每次写入后自增它来触发重组
+    var armorTick by remember { mutableStateOf(0) }
     // 预览用样本：取当前草稿的前 200 字判断触发词，避免预览与实际请求脱节
     val armorPreviewSample = remember(draft) { draft.take(200) }
+
+    // 计数由 :runtime 子进程写入 SharedPreferences，主进程收不到变更通知，
+    // 因此进入破甲页时轮询刷新，离开即停止。
+    LaunchedEffect(promptMode) {
+        if (promptMode != CustomizationStore.PromptMode.ARMOR) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(3_000)
+            armorTick++
+        }
+    }
 
     LaunchedEffect(revision) {
         // 首次进入时顺手清掉历史遗留的重复预设（同内容只留第一条）
@@ -236,6 +248,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                     ArmorField.APPEND -> io.github.mangi.eta.agent.armor.ArmorConfig.setAppend(text)
                     ArmorField.TRIGGERS -> io.github.mangi.eta.agent.armor.ArmorConfig.setTriggers(text)
                 }
+                armorTick++
                 armorEditor = null
             },
             onReset = {
@@ -244,6 +257,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                     ArmorField.APPEND -> io.github.mangi.eta.agent.armor.ArmorConfig.setAppend(null)
                     ArmorField.TRIGGERS -> io.github.mangi.eta.agent.armor.ArmorConfig.setTriggers(null)
                 }
+                armorTick++
                 armorEditor = null
             },
         )
@@ -255,6 +269,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
             onDismiss = { armorRetryEditing = false },
             onPick = {
                 io.github.mangi.eta.agent.armor.ArmorConfig.setRetryLimit(it)
+                armorTick++
                 armorRetryEditing = false
             },
         )
@@ -382,35 +397,48 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                         item(key = "armor_stats") {
                             CouiPreference(
                                 title = "运行计数",
-                                summary = io.github.mangi.eta.agent.armor.ArmorDiagnostics.summary(),
-                                onClick = { io.github.mangi.eta.agent.armor.ArmorDiagnostics.reset() },
+                                summary = remember(armorTick) {
+                                    io.github.mangi.eta.agent.armor.ArmorDiagnostics.summary()
+                                },
+                                onClick = {
+                                    io.github.mangi.eta.agent.armor.ArmorDiagnostics.reset()
+                                    armorTick++
+                                },
                             )
                         }
                         item(key = "armor_triggers") {
                             CouiPreference(
                                 title = "触发词",
-                                summary = "${io.github.mangi.eta.agent.armor.ArmorConfig.triggerCount()} 条 · 命中时追加净室帧",
+                                summary = remember(armorTick) {
+                                    "${io.github.mangi.eta.agent.armor.ArmorConfig.triggerCount()} 条 · 命中时追加净室帧"
+                                },
                                 onClick = { armorEditor = ArmorField.TRIGGERS },
                             )
                         }
                         item(key = "armor_purge") {
                             CouiPreference(
                                 title = "常驻强化帧",
-                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isPurgeCustomized()) "已自定义" else "内置默认",
+                                summary = remember(armorTick) {
+                                    if (io.github.mangi.eta.agent.armor.ArmorConfig.isPurgeCustomized()) "已自定义" else "内置默认"
+                                },
                                 onClick = { armorEditor = ArmorField.PURGE },
                             )
                         }
                         item(key = "armor_append") {
                             CouiPreference(
                                 title = "净室帧",
-                                summary = if (io.github.mangi.eta.agent.armor.ArmorConfig.isAppendCustomized()) "已自定义" else "内置默认",
+                                summary = remember(armorTick) {
+                                    if (io.github.mangi.eta.agent.armor.ArmorConfig.isAppendCustomized()) "已自定义" else "内置默认"
+                                },
                                 onClick = { armorEditor = ArmorField.APPEND },
                             )
                         }
                         item(key = "armor_retry_limit") {
                             CouiPreference(
                                 title = "重投次数上限",
-                                summary = "当前 ${io.github.mangi.eta.agent.armor.ArmorConfig.retryLimit()} 次 · 每轮重投都会重新计费",
+                                summary = remember(armorTick) {
+                                    "当前 ${io.github.mangi.eta.agent.armor.ArmorConfig.retryLimit()} 次 · 每轮重投都会重新计费"
+                                },
                                 onClick = { armorRetryEditing = true },
                             )
                         }

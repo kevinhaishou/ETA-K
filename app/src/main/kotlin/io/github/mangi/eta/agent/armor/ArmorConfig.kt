@@ -45,14 +45,10 @@ internal object ArmorConfig {
                 .also { persisted ->
                     persisted.registerOnSharedPreferenceChangeListener { _, _ -> invalidate() }
                 }
-            // 只有主进程写 report.txt：Agent 可能在 :runtime 等子进程跑，
-            // 多进程同时写同一文件会互相覆盖，反而看不出真实计数。
-            val processName = runCatching {
-                android.app.Application.getProcessName()
-            }.getOrNull()
-            if (processName == null || processName == context.packageName) {
-                ArmorDiagnostics.init(app.filesDir)
-            }
+            // 计数走 SharedPreferences，必须每个进程都初始化：
+            // Agent 实际跑在 :runtime 子进程，只让主进程初始化的话子进程计数根本写不进去
+            // （表现就是设置页永远显示 0）。SharedPreferences 自身支持跨进程读同一份文件。
+            ArmorDiagnostics.init(app)
         }
     }
 
