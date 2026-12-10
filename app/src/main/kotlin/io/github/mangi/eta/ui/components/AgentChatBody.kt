@@ -45,6 +45,10 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Terminal
+import io.github.mangi.eta.ui.markdown.rich.DocumentRevisionStore
+import io.github.mangi.eta.ui.markdown.rich.InteractiveFormStateStore
+import io.github.mangi.eta.ui.markdown.rich.LocalRichMarkdownHost
+import io.github.mangi.eta.ui.markdown.rich.RichMarkdownInteractionHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -160,6 +164,8 @@ internal fun AgentChatBody(
     pendingFileReferences: List<PendingFileReferenceUi>,
     queuedMessages: List<QueuedMessageUi> = emptyList(),
     inputSyncVersion: Int = 0,
+    /** 富内容卡片的「填入输入框」回调；为 null 时该能力降级为空操作。 */
+    onFillDraft: ((String) -> Unit)? = null,
     focusInputOnSync: Boolean = true,
     messageEdit: MessageEditUiState?,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
@@ -252,8 +258,27 @@ internal fun AgentChatBody(
         }
     }
 
+    // 富内容卡片的交互宿主：表单提交、文档修订都要通过它回到聊天层。
+    // 不提供时卡片上的编辑与提交会静默失效（改动只留在本地副本），因此在这里统一注入。
+    val documentRevisionStore = remember { DocumentRevisionStore() }
+    val interactiveFormStateStore = remember { InteractiveFormStateStore() }
+    val richMarkdownHost = remember(
+        documentRevisionStore,
+        interactiveFormStateStore,
+        onSubmit,
+        onFillDraft,
+    ) {
+        RichMarkdownInteractionHost(
+            onSendPrompt = { prompt -> onSubmit(prompt) },
+            onFillInput = { text -> onFillDraft?.invoke(text) },
+            revisionStore = documentRevisionStore,
+            formStateStore = interactiveFormStateStore,
+        )
+    }
+
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
+        CompositionLocalProvider(LocalRichMarkdownHost provides richMarkdownHost) {
         AgentChatScaffold(
             visibleMessages = visibleMessages,
             hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
@@ -322,6 +347,7 @@ internal fun AgentChatBody(
             topInset = topInset,
             modifier = modifier,
         )
+        }
     }
 }
 

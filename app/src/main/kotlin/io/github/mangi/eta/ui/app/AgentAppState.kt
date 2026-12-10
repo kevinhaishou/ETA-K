@@ -1323,6 +1323,23 @@ internal class AgentAppState(
         },
     )
 
+    /**
+     * 把富内容卡片整理出的文本填进输入框（只填不发）。
+     *
+     * 用 inputSyncVersion 触发输入框重建，focusInputOnSync=false 避免抢焦点把人踢出当前浏览位置。
+     */
+    fun fillDraft(text: String) {
+        if (text.isBlank()) return
+        val current = homeState
+        updateCurrentConversation(
+            current.copy(
+                input = text,
+                inputSyncVersion = current.inputSyncVersion + 1,
+                focusInputOnSync = false,
+            ),
+        )
+    }
+
     fun sendCurrentMessage(submittedText: String? = null) {
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = false)
     }

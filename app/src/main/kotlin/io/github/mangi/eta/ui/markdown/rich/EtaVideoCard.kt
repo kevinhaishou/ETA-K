@@ -756,9 +756,11 @@ private fun EtaVideoFullscreenDialog(
         onDismiss(exactPos, isMuted, isPlaying)
     }
 
+    // 控件自动淡出。原为 3.5 秒，用户在全屏里常常还没找到关闭按钮它就已经消失，
+    // 表现为「退不出全屏」。放宽到 8 秒，并保证轻点屏幕是唤出控件而不是切换。
     LaunchedEffect(isPlaying, controlsVisible, interactionNonce) {
         if (isPlaying && controlsVisible) {
-            delay(3_500L)
+            delay(8_000L)
             controlsVisible = false
         }
     }
@@ -776,7 +778,9 @@ private fun EtaVideoFullscreenDialog(
                 .background(Color.Black)
                 .pointerInput(Unit) {
                     detectTapGestures {
-                        controlsVisible = !controlsVisible
+                        // 隐藏态下点击一定是唤出；显示态下才允许收起。
+                        // 用取反会让「点了没反应/反而消失」更困惑。
+                        controlsVisible = if (controlsVisible) !controlsVisible else true
                         interactionNonce += 1
                     }
                 },
