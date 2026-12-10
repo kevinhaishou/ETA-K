@@ -124,6 +124,13 @@ internal object PublicImageSearch {
         val seenUrls = hashSetOf<String>()
 
         val anchors = doc.select("a.iusc[m], a[m]")
+        // 诊断：解析不到结果时，需要知道是页面结构变了还是页面本身为空
+        android.util.Log.d(
+            "EtaImageSearch",
+            "html=${html.length} chars, finalUrl=$finalUrl, anchors=${anchors.size}, " +
+                "hasIusc=${html.contains("\"iusc\"")}, hasMurl=${html.contains("murl")}, " +
+                "prefix=${html.take(120).replace('\n', ' ')}",
+        )
         for (anchor in anchors) {
             ensureActive()
             if (items.size >= maxResults) break
