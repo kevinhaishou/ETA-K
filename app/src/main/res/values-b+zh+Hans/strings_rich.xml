@@ -62,4 +62,5 @@
     <string name="rich_video_unmute">取消静音</string>
     <string name="rich_video_web_only_hint">网页视频 · 点击在外部打开</string>
     <string name="tool_image_search">搜索图片</string>
+    <string name="rich_placeholder_generating">正在生成 %1$s...</string>
 </resources>

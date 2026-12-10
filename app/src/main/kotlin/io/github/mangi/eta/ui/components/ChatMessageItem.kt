@@ -145,10 +145,6 @@ import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.mangi.eta.ui.components.chat.decodeDataUrlBitmap
-import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
-import io.github.mangi.eta.ui.components.chat.rememberChatImageState
-import io.github.mangi.eta.ui.components.chat.rememberDataUrlBitmap
 
 /**
  * 等待首个文本片段时的轻量反馈。

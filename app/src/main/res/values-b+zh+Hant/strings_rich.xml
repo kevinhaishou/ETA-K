@@ -62,4 +62,5 @@
     <string name="rich_video_unmute">取消靜音</string>
     <string name="rich_video_web_only_hint">網頁影片 · 點擊在外部開啟</string>
     <string name="tool_image_search">搜尋圖片</string>
+    <string name="rich_placeholder_generating">正在產生 %1$s...</string>
 </resources>

@@ -62,4 +62,5 @@
     <string name="rich_video_unmute">Unmute</string>
     <string name="rich_video_web_only_hint">Web link · tap to open externally</string>
     <string name="tool_image_search">Image Search</string>
+    <string name="rich_placeholder_generating">Preparing %1$s...</string>
 </resources>
