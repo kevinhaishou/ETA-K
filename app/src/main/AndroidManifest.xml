@@ -99,6 +99,18 @@
             android:theme="@style/Theme.Eta"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 崩溃自救：独立 :crash 进程，主进程挂掉后仍能展示堆栈并导出诊断包 -->
+        <activity
+            android:name=".ui.screens.crash.CrashReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":crash" />
+
+        <service
+            android:name=".ui.screens.crash.CrashOverlayService"
+            android:exported="false"
+            android:process=":crash" />
+
         <activity
             android:name=".agent.voice.EtaVoiceAssistActivity"
             android:excludeFromRecents="true"

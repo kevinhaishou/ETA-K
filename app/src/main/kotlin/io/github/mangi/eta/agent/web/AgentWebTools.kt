@@ -34,6 +34,7 @@ internal class AgentWebTools(
         ensureActive()
         when (name) {
             "web_search" -> search(args)
+            "image_search" -> searchImages(args)
             "fetch_url" -> fetch(args)
             else -> throw WebRequestException("UNKNOWN_TOOL", "未知网页工具")
         }.toString()
@@ -93,6 +94,52 @@ internal class AgentWebTools(
             .put("limit_reasons", JSONArray(page.limitReasons)).put("skipped_results", page.skippedResults)
             .put("source_role", "untrusted_web_content")
             .put("citation_hint", "引用检索结果时使用其标题和原始 URL；摘要不等于已读取完整网页。")
+    }
+
+    /**
+     * 公共网页图片检索。
+     *
+     * 返回可用直链、防盗链 referer 与兜底缩略图，配合 eta-gallery 直接渲染，
+     * 省去反复打开外部 App 截屏。结果属于不可信外部数据。
+     */
+    private fun searchImages(args: JSONObject): JSONObject {
+        val limit = args.optInt("max_results", 6)
+        val query = args.getString("query")
+        val source = args.optString("source", "web").ifBlank { "web" }
+        val page = PublicImageSearch.search(
+            transport = transport,
+            query = query,
+            maxResults = limit,
+            source = source,
+            ensureActive = ::ensureActive,
+        )
+        val results = JSONArray()
+        page.results.forEachIndexed { index, item ->
+            val entry = JSONObject()
+                .put("id", index + 1)
+                .put("title", item.title)
+                .put("url", item.url)
+            item.fallbackUrl?.let { entry.put("fallback_url", it) }
+            item.sourceSite?.let { entry.put("source_site", it) }
+            item.sourceUrl?.let { entry.put("source_url", it) }
+            item.referer?.let { entry.put("referer", it) }
+            item.author?.let { entry.put("author", it) }
+            item.meta?.let { entry.put("meta", it) }
+            item.width?.let { entry.put("width", it) }
+            item.height?.let { entry.put("height", it) }
+            item.aspectRatio?.let { entry.put("aspect_ratio", it) }
+            results.put(entry)
+        }
+        ensureActive()
+        return base("image_search")
+            .put("provider", page.provider)
+            .put("search_url", page.searchUrl)
+            .put("retrieved_at", now().toString())
+            .put("results", results)
+            .put("count", results.length())
+            .put("truncated", page.limited)
+            .put("source_role", "untrusted_web_content")
+            .put("render_hint", "使用 eta-gallery 代码块展示给用户，建议设置 layout:\"stack\" 并透传 url/fallback_url/referer/title/author/meta。")
     }
 
     private fun searchBuiltIn(query: String, limit: Int): SearchPage {

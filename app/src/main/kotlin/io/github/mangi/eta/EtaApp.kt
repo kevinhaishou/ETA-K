@@ -11,6 +11,7 @@ import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
+import io.github.mangi.eta.core.CrashReportStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.customization.CustomizationStore
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -56,6 +57,8 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         io.github.mangi.eta.agent.armor.ArmorConfig.init(this)
         io.github.mangi.eta.agent.planning.SplitPlanConfig.init(this)
         AppStrings.init(this)
+        // 尽早安装崩溃钩子：放在进程分流判断之前，启动期崩溃同样能落盘并拉起自救页
+        CrashReportStore.install(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return
         }
