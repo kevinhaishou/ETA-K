@@ -119,32 +119,38 @@ internal class AgentSkillsStore(
         if (scopeIds.isEmpty()) return
         skillsState = skillsState.copy(busySkillId = BULK_BUSY_ID, notice = null)
         scope.launch(Dispatchers.IO) {
-            val service = runCatching { SkillRuntime.createIndexService(appContext) }.getOrNull()
-            var failed = 0
-            if (service != null) {
-                scopeIds.forEach { id ->
-                    val ok = runCatching { service.setSkillEnabled(id, enabled) }.isSuccess
-                    if (!ok) failed++
-                }
-            } else {
-                failed = scopeIds.size
-            }
-            // 先把列表刷新掉，再落 notice：refreshSkills 内部也在改 skillsState，
-            // 顺序反了会把刚设好的 busy/notice 覆盖回旧值。
-            refreshSkills()
+            // 走批量接口：只扫一次目录、只写一次事务。
+            // 逐个调用 setSkillEnabled 会各扫一遍并各开一次事务，159 个技能要卡好几秒。
+            val updated = runCatching {
+                SkillRuntime.createIndexService(appContext)
+                    .setAllSkillsEnabled(scopeIds, enabled)
+            }.getOrNull()
+
+            val succeeded = updated != null
+            val count = updated ?: 0
             withContext(Dispatchers.Main) {
+                // 批量操作的结果是确定的：直接把 scope 内的开关状态就地改掉，
+                // 不再调 refreshSkills() —— 它会强制全量重扫磁盘，白白再卡一次。
+                val scope = scopeIds.toSet()
                 skillsState = skillsState.copy(
                     busySkillId = null,
-                    notice = if (failed == 0) {
+                    skills = if (succeeded) {
+                        skillsState.skills.map { item ->
+                            if (item.id in scope) item.copy(enabled = enabled) else item
+                        }
+                    } else {
+                        skillsState.skills
+                    },
+                    notice = if (succeeded) {
                         newSkillNotice(
                             title = if (enabled) "已全部启用" else "已全部关闭",
-                            message = "共处理 ${scopeIds.size} 个技能。",
+                            message = "共更新 $count 个技能。",
                             isError = false,
                         )
                     } else {
                         newSkillNotice(
-                            title = "部分技能未能更新",
-                            message = "成功 ${scopeIds.size - failed} 个，失败 $failed 个。请重试。",
+                            title = "批量操作失败",
+                            message = "技能状态未能更新，请重试。",
                             isError = true,
                         )
                     },

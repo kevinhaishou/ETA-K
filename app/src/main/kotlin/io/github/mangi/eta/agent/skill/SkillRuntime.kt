@@ -130,6 +130,28 @@ private class SkillRegistryStore(
                 .deleteRegistryEntry(skillId)
         }
     }
+
+    /**
+     * 批量写入。单条 set 会各开一次事务，159 个技能就是 159 次；
+     * 这里合并成一次事务，批量开关的耗时能降一个数量级。
+     */
+    fun setAll(entries: Map<String, SkillRegistryEntry>) {
+        if (entries.isEmpty()) return
+        runBlocking(Dispatchers.IO) {
+            EtaDatabase.get(appContext)
+                .skillDao()
+                .insertRegistryEntries(
+                    entries.map { (skillId, entry) ->
+                        SkillRegistryEntity(
+                            skillId = skillId,
+                            enabled = entry.enabled,
+                            source = entry.source,
+                            installState = entry.installState,
+                        )
+                    }
+                )
+        }
+    }
 }
 
 // =====================================================================================
@@ -322,6 +344,36 @@ class SkillIndexService(
                 )
                 invalidateIndexLocked()
                 entry.copy(enabled = enabled)
+            }
+        }
+    }
+
+    /**
+     * 批量开关技能。
+     *
+     * 单个 setSkillEnabled 每次都会全量扫描技能目录并单独写一次库，
+     * 批量调用时必须只扫一次、只写一次事务，否则 159 个技能会卡好几秒。
+     *
+     * @return 实际更新的技能数量
+     */
+    fun setAllSkillsEnabled(skillIds: Collection<String>, enabled: Boolean): Int {
+        if (skillIds.isEmpty()) return 0
+        return withMutationLock {
+            synchronized(indexLock) {
+                // 只在这一次扫描里取已安装项，避免逐个查询
+                val installed = listSkillsForManagement().filter { it.installed }
+                val targets = installed.filter { it.id in skillIds }
+                if (targets.isEmpty()) return@synchronized 0
+                val updates = targets.associate { entry ->
+                    entry.id to SkillRegistryEntry(
+                        enabled = enabled,
+                        source = entry.source,
+                        installState = INSTALL_STATE_INSTALLED,
+                    )
+                }
+                registryStore.setAll(updates)
+                invalidateIndexLocked()
+                updates.size
             }
         }
     }
