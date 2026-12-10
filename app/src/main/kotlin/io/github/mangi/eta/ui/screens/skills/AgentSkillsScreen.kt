@@ -81,6 +81,17 @@ fun AgentSkillsScreen(
     val builtinInstalled = installed.filter { it.source == "builtin" }
     val userInstalled = installed.filter { it.canDeleteUserSkill }
     val removed = state.skills.filter { !it.installed }
+    // 批量开关的作用域：全部已安装技能（含内置与用户），不作用于已移除项
+    val bulkScopeIds = installed.map { it.id }
+    val allEnabled = installed.isNotEmpty() && installed.all { it.enabled }
+    val noneEnabled = installed.none { it.enabled }
+    // 两个动作各自独立，避免「已全开时只剩关闭入口」导致回不去
+    val onEnableAll = {
+        onAction(AgentSkillsAction.SetAllSkillsEnabled(true, bulkScopeIds))
+    }
+    val onDisableAll = {
+        onAction(AgentSkillsAction.SetAllSkillsEnabled(false, bulkScopeIds))
+    }
 
     when (LocalUiStyle.current) {
         AppearanceUiStyle.COUI -> {
@@ -171,7 +182,25 @@ fun AgentSkillsScreen(
                 }
 
                 if (builtinInstalled.isNotEmpty()) {
-                    CouiPreferenceGroup(title = stringResource(R.string.ui_built_in_skills_1ceedf)) {
+                    CouiPreferenceGroup(
+                        title = stringResource(R.string.ui_built_in_skills_1ceedf),
+                        headerActions = {
+                            if (bulkScopeIds.isNotEmpty()) {
+                                CouiButton(
+                                    text = stringResource(R.string.ui_misc_enable_all),
+                                    enabled = !operationPending && !allEnabled,
+                                    role = CouiButtonRole.Secondary,
+                                    onClick = onEnableAll,
+                                )
+                                CouiButton(
+                                    text = stringResource(R.string.ui_misc_disable_all),
+                                    enabled = !operationPending && !noneEnabled,
+                                    role = CouiButtonRole.Secondary,
+                                    onClick = onDisableAll,
+                                )
+                            }
+                        },
+                    ) {
                         builtinInstalled.forEach { skill ->
                             item(key = skill.id) {
                                 SkillSwitchRow(
@@ -365,6 +394,26 @@ fun AgentSkillsScreen(
                 if (builtinInstalled.isNotEmpty()) {
                     item(key = "builtin") {
                         SmallTitle(stringResource(R.string.ui_built_in_skills_1ceedf))
+                        if (bulkScopeIds.isNotEmpty()) {
+                            Card(
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = 12.dp),
+                            ) {
+                                BasicComponent(
+                                    title = stringResource(R.string.ui_misc_enable_all),
+                                    summary = "开启全部 ${bulkScopeIds.size} 个技能",
+                                    enabled = !operationPending && !allEnabled,
+                                    onClick = onEnableAll,
+                                )
+                                BasicComponent(
+                                    title = stringResource(R.string.ui_misc_disable_all),
+                                    summary = "关闭全部 ${bulkScopeIds.size} 个技能",
+                                    enabled = !operationPending && !noneEnabled,
+                                    onClick = onDisableAll,
+                                )
+                            }
+                        }
                         Card(
                             modifier = Modifier
                                 .padding(horizontal = 12.dp)

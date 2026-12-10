@@ -63,6 +63,8 @@ sealed interface AgentSkillsAction {
     data object CancelZipReplacement : AgentSkillsAction
     data object DismissNotice : AgentSkillsAction
     data class ToggleSkill(val skillId: String, val enabled: Boolean) : AgentSkillsAction
+    /** 批量开关：scope 只作用于当前可见（已按搜索/筛选过滤）的已安装技能。 */
+    data class SetAllSkillsEnabled(val enabled: Boolean, val scopeIds: List<String>) : AgentSkillsAction
     data class DeleteSkill(val skillId: String) : AgentSkillsAction
     data class ReinstallBuiltin(val skillId: String) : AgentSkillsAction
 }

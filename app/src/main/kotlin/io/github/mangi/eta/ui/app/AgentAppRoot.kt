@@ -683,6 +683,8 @@ fun AgentAppRoot(
                                 AgentSkillsAction.CancelZipReplacement -> skills.cancelSkillZipReplacement()
                                 AgentSkillsAction.DismissNotice -> skills.dismissSkillNotice()
                                 is AgentSkillsAction.ToggleSkill -> skills.toggleSkill(action.skillId, action.enabled)
+                                is AgentSkillsAction.SetAllSkillsEnabled ->
+                                    skills.setAllSkillsEnabled(action.enabled, action.scopeIds)
                                 is AgentSkillsAction.DeleteSkill -> skills.deleteSkill(action.skillId)
                                 is AgentSkillsAction.ReinstallBuiltin -> skills.reinstallBuiltin(action.skillId)
                             }

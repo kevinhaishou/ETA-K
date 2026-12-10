@@ -80,6 +80,9 @@ internal class AgentSkillsStore(
         }
     }
 
+    /** 批量操作时的占位 busyId，与单个技能的 id 不会冲突。 */
+    private val BULK_BUSY_ID = "__bulk__"
+
     fun toggleSkill(skillId: String, enabled: Boolean) {
         if (skillsState.isImporting || skillsState.busySkillId != null) return
         skillsState = skillsState.copy(busySkillId = skillId)
@@ -102,6 +105,51 @@ internal class AgentSkillsStore(
                 )
             }
             refreshSkills()
+        }
+    }
+
+    /**
+     * 批量开关技能。
+     *
+     * 只处理传入的 scopeIds（调用方传当前可见项），逐条 setSkillEnabled；
+     * 单条失败不中断整批，最后统一刷新并汇报失败条数，避免一个坏项拖垮全部操作。
+     */
+    fun setAllSkillsEnabled(enabled: Boolean, scopeIds: List<String>) {
+        if (skillsState.isImporting || skillsState.busySkillId != null) return
+        if (scopeIds.isEmpty()) return
+        skillsState = skillsState.copy(busySkillId = BULK_BUSY_ID, notice = null)
+        scope.launch(Dispatchers.IO) {
+            val service = runCatching { SkillRuntime.createIndexService(appContext) }.getOrNull()
+            var failed = 0
+            if (service != null) {
+                scopeIds.forEach { id ->
+                    val ok = runCatching { service.setSkillEnabled(id, enabled) }.isSuccess
+                    if (!ok) failed++
+                }
+            } else {
+                failed = scopeIds.size
+            }
+            // 先把列表刷新掉，再落 notice：refreshSkills 内部也在改 skillsState，
+            // 顺序反了会把刚设好的 busy/notice 覆盖回旧值。
+            refreshSkills()
+            withContext(Dispatchers.Main) {
+                skillsState = skillsState.copy(
+                    busySkillId = null,
+                    notice = if (failed == 0) {
+                        newSkillNotice(
+                            title = if (enabled) "已全部启用" else "已全部关闭",
+                            message = "共处理 ${scopeIds.size} 个技能。",
+                            isError = false,
+                        )
+                    } else {
+                        newSkillNotice(
+                            title = "部分技能未能更新",
+                            message = "成功 ${scopeIds.size - failed} 个，失败 $failed 个。请重试。",
+                            isError = true,
+                        )
+                    },
+                )
+            }
         }
     }
 
