@@ -88,7 +88,7 @@ internal object PublicImageSearch {
         )
     }
 
-    private fun searchBing(
+    internal fun searchBing(
         transport: WebHttpTransport,
         query: String,
         limit: Int,
@@ -121,7 +121,14 @@ internal object PublicImageSearch {
         // 两条通道都没结果时，优先抛真实错误；都没有错误说明站点确实返回了空页。
         val failure = fullPage.exceptionOrNull() ?: asyncPage.exceptionOrNull()
         if (failure != null) throw failure
-        return fullPage.getOrNull() ?: asyncPage.getOrThrow()
+
+        // 两条通道都空：把各自的现场都带回去，否则无法判断是频控、降级还是结构变化。
+        val merged = LinkedHashMap<String, String>()
+        asyncPage.getOrNull()?.diagnostics?.forEach { (key, value) -> merged["async_$key"] = value }
+        asyncPage.exceptionOrNull()?.let { merged["async_error"] = it.message.orEmpty().take(160) }
+        fullPage.getOrNull()?.diagnostics?.forEach { (key, value) -> merged["full_$key"] = value }
+        fullPage.exceptionOrNull()?.let { merged["full_error"] = it.message.orEmpty().take(160) }
+        return (fullPage.getOrNull() ?: asyncPage.getOrThrow()).copy(diagnostics = merged)
     }
 
     private fun searchBingEndpoint(
@@ -130,14 +137,10 @@ internal object PublicImageSearch {
         limit: Int,
         ensureActive: () -> Unit,
     ): ImageSearchPage {
-        val response = transport.request(
-            rawUrl = url,
-            headers = mapOf(
-                "User-Agent" to DESKTOP_UA,
-                "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-            ),
-            maxBytes = MAX_HTML_CHARS,
-        )
+        // 不覆盖任何请求头：与 fetch_url 走完全相同的默认头组合。
+        // 实测同一台设备上，额外覆盖桌面 UA 或 Accept-Language 会让 Bing 返回
+        // 只有十几个结果甚至零个结果卡片（锚点数 0）的降级页。
+        val response = transport.request(rawUrl = url, maxBytes = MAX_HTML_CHARS)
         if (response.status == 429) {
             throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
         }
