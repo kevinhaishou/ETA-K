@@ -139,6 +139,13 @@ internal class AgentWebTools(
             .put("count", results.length())
             .put("truncated", page.limited)
             .put("source_role", "untrusted_web_content")
+            .also { payload ->
+                if (page.diagnostics.isNotEmpty()) {
+                    payload.put("diagnostics", JSONObject().also { diag ->
+                        page.diagnostics.forEach { (key, value) -> diag.put(key, value) }
+                    })
+                }
+            }
             .put("render_hint", "使用 eta-gallery 代码块展示给用户，建议设置 layout:\"stack\" 并透传 url/fallback_url/referer/title/author/meta。")
     }
 

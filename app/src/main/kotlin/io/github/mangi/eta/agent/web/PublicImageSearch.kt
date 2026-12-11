@@ -26,6 +26,8 @@ internal data class ImageSearchPage(
     val searchUrl: String,
     val results: List<ImageSearchItem>,
     val limited: Boolean,
+    /** 解析诊断：仅在结果为空时回传给调用方，帮助区分“站点返回空页”和“页面结构变了”。 */
+    val diagnostics: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -239,6 +241,17 @@ internal object PublicImageSearch {
             searchUrl = finalUrl,
             results = items,
             limited = anchors.size > maxResults,
+            diagnostics = if (items.isEmpty()) {
+                mapOf(
+                    "html_chars" to html.length.toString(),
+                    "anchor_count" to anchors.size.toString(),
+                    "has_iusc" to html.contains("\"iusc\"").toString(),
+                    "has_murl" to html.contains("murl").toString(),
+                    "head" to html.take(160).replace('\n', ' '),
+                )
+            } else {
+                emptyMap()
+            },
         )
     }
 
