@@ -39,6 +39,10 @@ internal object PublicImageSearch {
     const val PROVIDER_BING = "bing_images"
     const val PROVIDER_PIXIV = "pixiv_web"
     private const val BING_ENDPOINT = "https://cn.bing.com/images/search"
+
+    // 分片结果端点只返回结果卡片本身，体积约为整页的 1/5，也不依赖整页首屏脚本；
+    // 整页在匿名请求下会间歇降级成只有十几个结果的精简版，因此优先走这里。
+    private const val BING_ASYNC_ENDPOINT = "https://www.bing.com/images/async"
     private const val MAX_QUERY_CHARS = 500
     private const val MAX_HTML_CHARS = 1_500_000
 
@@ -88,7 +92,42 @@ internal object PublicImageSearch {
         limit: Int,
         ensureActive: () -> Unit,
     ): ImageSearchPage {
-        val url = bingSearchUrl(query)
+        // 先试分片端点：命中就省掉一次大页面请求，也不会踩整页降级。
+        val asyncPage = runCatching {
+            searchBingEndpoint(
+                transport = transport,
+                url = bingAsyncUrl(query, limit),
+                limit = limit,
+                ensureActive = ensureActive,
+            )
+        }
+        ensureActive()
+        asyncPage.getOrNull()?.takeIf { it.results.size >= limit }?.let { return it }
+
+        val fullPage = runCatching {
+            searchBingEndpoint(
+                transport = transport,
+                url = bingSearchUrl(query),
+                limit = limit,
+                ensureActive = ensureActive,
+            )
+        }
+        ensureActive()
+        fullPage.getOrNull()?.takeIf { it.results.isNotEmpty() }?.let { return it }
+        asyncPage.getOrNull()?.takeIf { it.results.isNotEmpty() }?.let { return it }
+
+        // 两条通道都没结果时，优先抛真实错误；都没有错误说明站点确实返回了空页。
+        val failure = fullPage.exceptionOrNull() ?: asyncPage.exceptionOrNull()
+        if (failure != null) throw failure
+        return fullPage.getOrNull() ?: asyncPage.getOrThrow()
+    }
+
+    private fun searchBingEndpoint(
+        transport: WebHttpTransport,
+        url: String,
+        limit: Int,
+        ensureActive: () -> Unit,
+    ): ImageSearchPage {
         val response = transport.request(
             rawUrl = url,
             headers = mapOf(
@@ -112,6 +151,13 @@ internal object PublicImageSearch {
         return "$BING_ENDPOINT?q=$encoded&first=1&FORM=HDRSC2"
     }
 
+    internal fun bingAsyncUrl(query: String, count: Int): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        // 多要一倍，去掉重复与无效项后仍能满足调用方的条数要求。
+        val want = (count * 2).coerceIn(20, 60)
+        return "$BING_ASYNC_ENDPOINT?q=$encoded&first=1&count=$want&mkt=zh-CN&FORM=HDRSC2"
+    }
+
     internal fun parseBingImagesHtml(
         html: String,
         finalUrl: String,
@@ -124,13 +170,6 @@ internal object PublicImageSearch {
         val seenUrls = hashSetOf<String>()
 
         val anchors = doc.select("a.iusc[m], a[m]")
-        // 诊断：解析不到结果时，需要知道是页面结构变了还是页面本身为空
-        android.util.Log.d(
-            "EtaImageSearch",
-            "html=${html.length} chars, finalUrl=$finalUrl, anchors=${anchors.size}, " +
-                "hasIusc=${html.contains("\"iusc\"")}, hasMurl=${html.contains("murl")}, " +
-                "prefix=${html.take(120).replace('\n', ' ')}",
-        )
         for (anchor in anchors) {
             ensureActive()
             if (items.size >= maxResults) break
@@ -148,12 +187,12 @@ internal object PublicImageSearch {
                 anchor.selectFirst("img")?.attr("alt")?.trim().orEmpty()
             }.ifBlank { "Web Image" }.take(180)
 
+            // 只有 mad 携带原图尺寸；img 上的 width/height 是缩略图外框（如 214×180），
+            // 拿它当原图比例会把竖图算成横图，因此宁可不给尺寸也不给错尺寸。
             val madJson = anchor.attr("mad").takeIf { it.isNotBlank() }
                 ?.let { runCatching { JSONObject(it) }.getOrNull() }
             val width = madJson?.optInt("w", 0)?.takeIf { it > 0 }
-                ?: anchor.selectFirst("img")?.attr("width")?.toIntOrNull()?.takeIf { it > 0 }
             val height = madJson?.optInt("h", 0)?.takeIf { it > 0 }
-                ?: anchor.selectFirst("img")?.attr("height")?.toIntOrNull()?.takeIf { it > 0 }
             val ratio = if (width != null && height != null) {
                 (width.toFloat() / height.toFloat()).coerceIn(0.35f, 3.0f)
             } else {
