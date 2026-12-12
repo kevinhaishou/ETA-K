@@ -47,6 +47,7 @@ internal object PublicImageSearch {
     private const val BING_ASYNC_ENDPOINT = "https://www.bing.com/images/async"
     private const val MAX_QUERY_CHARS = 500
     private const val MAX_HTML_CHARS = 1_500_000
+    private const val ANTI_BOT_CHALLENGE_MAX_CHARS = 4_000
 
     fun search(
         transport: WebHttpTransport,
@@ -137,24 +138,42 @@ internal object PublicImageSearch {
         limit: Int,
         ensureActive: () -> Unit,
     ): ImageSearchPage {
-        // 必须带桌面 UA 与中文 Accept-Language：用 Eta 的默认移动 UA 时 Bing 会按
-        // 非中文用户返回其他区域的精简页，结果卡片只剩十几条甚至为零。
-        val response = transport.request(
-            rawUrl = url,
-            headers = mapOf(
-                "User-Agent" to DESKTOP_UA,
-                "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-            ),
-            maxBytes = MAX_HTML_CHARS,
-        )
-        if (response.status == 429) {
-            throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
+        // Bing 按 UA 与 TLS 指纹的组合给三种不同响应：
+        // 1) 桌面 UA 且指纹可信 -> 完整结果页
+        // 2) 桌面 UA 但指纹像爬虫 -> 反爬挑战页（只有 <script src="/rp/...gz.js">）
+        // 3) 移动 UA -> 精简页，只给十来条
+        // 逐个 UA 试探，取第一个真正含结果卡片的响应。
+        var lastEmpty: ImageSearchPage? = null
+        var lastError: WebRequestException? = null
+        for (ua in USER_AGENTS) {
+            ensureActive()
+            val response = runCatching {
+                transport.request(
+                    rawUrl = url,
+                    headers = mapOf(
+                        "User-Agent" to ua,
+                        "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+                    ),
+                    maxBytes = MAX_HTML_CHARS,
+                )
+            }.getOrElse { failure ->
+                if (failure is WebRequestException) lastError = failure
+                null
+            } ?: continue
+            if (response.status == 429) {
+                throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
+            }
+            if (response.status !in 200..299) {
+                throw WebRequestException("WEB_HTTP_ERROR", "图片搜索请求失败（HTTP ${response.status}）", response.status)
+            }
+            val html = WebResponseDecoder.decode(response).text
+            val page = parseBingImagesHtml(html, response.finalUrl, limit, ensureActive)
+            if (page.results.isNotEmpty()) return page
+            if (lastEmpty == null) lastEmpty = page
         }
-        if (response.status !in 200..299) {
-            throw WebRequestException("WEB_HTTP_ERROR", "图片搜索请求失败（HTTP ${response.status}）", response.status)
-        }
-        val html = WebResponseDecoder.decode(response).text
-        return parseBingImagesHtml(html, response.finalUrl, limit, ensureActive)
+        lastEmpty?.let { return it }
+        lastError?.let { throw it }
+        throw WebRequestException("WEB_HTTP_ERROR", "图片搜索未返回可解析内容")
     }
 
     internal fun bingSearchUrl(query: String): String {
@@ -256,6 +275,7 @@ internal object PublicImageSearch {
                     "anchor_count" to anchors.size.toString(),
                     "has_iusc" to html.contains("\"iusc\"").toString(),
                     "has_murl" to html.contains("murl").toString(),
+                    "challenge" to isAntiBotChallenge(html).toString(),
                     "head" to html.take(160).replace('\n', ' '),
                 )
             } else {
@@ -263,6 +283,10 @@ internal object PublicImageSearch {
             },
         )
     }
+
+    /** Bing 反爬挑战页：正文极短且只挂一个 /rp/ 下的脚本，没有可见内容。 */
+    internal fun isAntiBotChallenge(html: String): Boolean =
+        html.length < ANTI_BOT_CHALLENGE_MAX_CHARS && html.contains("/rp/") && !html.contains("\"iusc\"")
 
     private fun searchPixivWithCookie(
         transport: WebHttpTransport,
@@ -394,4 +418,15 @@ internal object PublicImageSearch {
 
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    // 国内主流浏览器 UA：TLS 指纹与国内网络环境最匹配，最不容易被判成爬虫。
+    private const val CN_BROWSER_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/122.0.0.0 Safari/537.36 QuarkPC/5.2.1.290"
+
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 15; ALI-AN00 Build/HONORALI-AN00) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private val USER_AGENTS = listOf(DESKTOP_UA, CN_BROWSER_UA, MOBILE_UA)
 }
