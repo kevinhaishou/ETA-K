@@ -286,8 +286,8 @@ class UiStyleThemeAndScreensTest {
                             11 -> DataBackupScreen(
                                 context = activity,
                                 onBack = { backPressedCount++ },
-                                onExport = { error("unused") },
-                                onImport = { error("unused") },
+                                onExport = { _, _ -> error("unused") },
+                                onImport = { _, _ -> error("unused") },
                             )
                             12 -> AgentMemoryScreen(state = memoryState, onAction = {})
                             13 -> SpeechSettingsScreen(onBack = { backPressedCount++ }, onNavigate = {})
