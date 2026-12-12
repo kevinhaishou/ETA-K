@@ -46,6 +46,7 @@ internal fun rememberGlassBackdrop(
     }
 }
 
+
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
     if (backdrop == null) this else layerBackdrop(backdrop)
 
@@ -54,8 +55,10 @@ internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
  *
  * 背景：输入栏是消息列表的后绘制兄弟节点，它采样的 backdrop 只能拿到挂载节点自身的
  * 绘制内容，因此直接复用页面级 backdrop 时看不到从它下方滚过的消息卡片，玻璃只剩
- * 壁纸底色。这里把「壁纸层」与「消息列表层」合成一个 backdrop，让输入栏同时折射
- * 两者，得到液态玻璃那种随内容滚动的通透感。
+ * 壁纸底色。这里把消息列表层录进独立 backdrop，让输入栏折射随内容滚动的卡片影像。
+ *
+ * [baseBackdrop] 一般传 null：玻璃半透明，壁纸从下层自然透出；若传入自带不透明底色的
+ * backdrop（如 rememberGlassBackdrop 的默认结果），底色会被二次模糊导致玻璃明显发糊。
  *
  * 只在运行时着色器可用时启用；不支持时返回 null，调用方退回原有页面级 backdrop。
  */

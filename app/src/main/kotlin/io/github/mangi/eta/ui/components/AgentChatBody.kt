@@ -412,11 +412,12 @@ private fun AgentChatScaffold(
     val chatBackdrop = if (isCoui) null else rememberGlassBackdrop()
     val couiChatBackdrop = if (isCoui) rememberCouiPageBackdrop(CouiTheme.colorScheme.backgroundWithCard) else null
     val couiCapture = if (couiChatBackdrop == null) Modifier else Modifier.layerBackdrop(couiChatBackdrop)
-    // 输入栏是消息列表的后绘制兄弟节点，采样页面级 backdrop 时看不到从它下方滚过的
-    // 消息卡片。这里把消息列表层合成为输入栏专用 backdrop，让玻璃同时折射壁纸与内容。
-    // 运行时着色器不可用时该函数返回 null，输入栏自动退回 chatBackdrop。
+    // 输入栏是消息列表的后绘制兄弟节点，采样页面级 backdrop 时看不到从它下方滚过的消息
+    // 卡片。这里只把消息层合成为输入栏专用 backdrop：不叠加 chatBackdrop 作 base，
+    // 因为它内部 drawRect 了一层不透明 surface，作为合成源会被二次模糊，玻璃明显发糊。
+    // 玻璃本身半透明，壁纸从下层自然透出，不需要再显式画一遍。
     val (inputBarBackdrop, inputBarCaptureModifier) =
-        rememberCompositeGlassBackdrop(chatBackdrop)
+        rememberCompositeGlassBackdrop(baseBackdrop = null, fallbackColor = Color.Transparent)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
