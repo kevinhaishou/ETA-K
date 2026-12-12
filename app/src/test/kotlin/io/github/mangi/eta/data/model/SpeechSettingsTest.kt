@@ -25,7 +25,9 @@ class SpeechSettingsTest {
         val legacy = json.decodeFromString<SpeechSettings>(
             """{"asr":"SYSTEM","tts":"DOUBAO","autoSpeak":true,"refineTranscript":true}""",
         )
-        assertEquals(AsrProvider.QWEN_REALTIME, legacy.asr)
+        // SYSTEM 在 d846b294 重新成为合法识别方式（本机系统服务，免费），
+        // 因此不再被迁移成在线默认值，按原值保留。
+        assertEquals(AsrProvider.SYSTEM, legacy.asr)
         assertEquals(TtsProvider.DOUBAO, legacy.tts)
         assertTrue(legacy.autoSpeak)
         assertTrue(legacy.refineTranscript)

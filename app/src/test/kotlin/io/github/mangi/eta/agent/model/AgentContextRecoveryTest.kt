@@ -58,7 +58,7 @@ class AgentContextRecoveryTest {
             assertEquals("完成", result.content)
             val completed = events.filterIsInstance<AgentEvent.ContextCompaction>().lastOrNull()
             if (input != null && input >= trigger) {
-                assertEquals(765_000, completed!!.tokensBefore)
+                assertEquals(input, completed!!.tokensBefore)
                 assertNull(completed.tokensAfter)
             } else assertNull(completed)
         }

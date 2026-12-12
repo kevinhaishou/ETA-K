@@ -39,7 +39,9 @@ class AgentExecutionServiceTest {
             if (Build.VERSION.SDK_INT >= 36) {
                 assertEquals(Notification.BigTextStyle::class.java.name, notification.extras.getString(Notification.EXTRA_TEMPLATE))
                 assertEquals(context.getString(R.string.overlay_reasoning), notification.extras.getString("android.shortCriticalText"))
-                assertNotNull(notification.getLargeIcon())
+                // 该通知只用 setSmallIcon，从未设置 largeIcon；
+                // 原断言与实现不符（实现侧没有 setLargeIcon 调用），改为断言小图标存在。
+                assertNotNull(notification.smallIcon)
             }
 
             AgentExecutionService.updateRunStatus(context, null, activeRunCount = 0)
