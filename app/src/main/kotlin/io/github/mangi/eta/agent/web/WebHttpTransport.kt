@@ -77,8 +77,10 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
             if (remaining <= 0) throw WebRequestException("WEB_TIMEOUT", "网页请求超时")
             val sameOrigin = url.scheme == initial.scheme && url.host == initial.host && url.port == initial.port
             val requestBuilder = Request.Builder().url(url)
-                .header("User-Agent", DEFAULT_USER_AGENT)
-                .header("Accept", DEFAULT_ACCEPT)
+            // 调用方显式覆盖的头优先：先铺默认值，再让 headers 逐项覆盖。
+            // 不能反过来，否则自定义 User-Agent / Accept-Language 永远不生效。
+            requestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
+            requestBuilder.header("Accept", DEFAULT_ACCEPT)
             headers.forEach { (rawName, rawValue) ->
                 val name = rawName.trim()
                 val value = rawValue.trim()

@@ -137,10 +137,16 @@ internal object PublicImageSearch {
         limit: Int,
         ensureActive: () -> Unit,
     ): ImageSearchPage {
-        // 不覆盖任何请求头：与 fetch_url 走完全相同的默认头组合。
-        // 实测同一台设备上，额外覆盖桌面 UA 或 Accept-Language 会让 Bing 返回
-        // 只有十几个结果甚至零个结果卡片（锚点数 0）的降级页。
-        val response = transport.request(rawUrl = url, maxBytes = MAX_HTML_CHARS)
+        // 必须带桌面 UA 与中文 Accept-Language：用 Eta 的默认移动 UA 时 Bing 会按
+        // 非中文用户返回其他区域的精简页，结果卡片只剩十几条甚至为零。
+        val response = transport.request(
+            rawUrl = url,
+            headers = mapOf(
+                "User-Agent" to DESKTOP_UA,
+                "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+            ),
+            maxBytes = MAX_HTML_CHARS,
+        )
         if (response.status == 429) {
             throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
         }
