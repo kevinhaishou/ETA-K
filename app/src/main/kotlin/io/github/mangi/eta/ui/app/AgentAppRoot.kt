@@ -75,6 +75,7 @@ import io.github.mangi.eta.ui.components.ChatBackgroundScaffold
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.MiuixDialogActions
+import io.github.mangi.eta.ui.components.SafeUriHandlerHost
 import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
 import io.github.mangi.eta.ui.components.coui.CouiInputDialog
 import io.github.mangi.eta.ui.components.coui.CouiNoticeDialog
@@ -478,6 +479,9 @@ fun AgentAppRoot(
             LaunchedEffect(backStack.lastOrNull(), navigationResetKey) {
                 if (previewer?.request != null) previewer.closeImmediately()
             }
+            // 安全链接跳转：全局接管 LocalUriHandler，拦截危险 scheme 并为自定义 App
+            // 协议提供确认记忆；放在导航外层，聊天、画廊、生图页都受同一套策略约束。
+            SafeUriHandlerHost {
             ChatImagePreviewHost(modifier = Modifier.fillMaxSize()) {
             NavDisplay(
                 backStack = backStack,
@@ -1013,6 +1017,7 @@ fun AgentAppRoot(
                         onBack = ::popRoute
                     )
                 }
+            }
             }
             }
         }
