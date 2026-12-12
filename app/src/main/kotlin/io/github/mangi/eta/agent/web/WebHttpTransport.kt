@@ -14,6 +14,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Locale
@@ -41,6 +42,9 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         .callTimeout(30, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+    private val http1Client = client.newBuilder()
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .build()
     private val closed = AtomicBoolean(false)
     private val activeCalls = ConcurrentHashMap.newKeySet<Call>()
 
@@ -58,6 +62,7 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         body: ByteArray? = null,
         contentType: String? = null,
         maxBytes: Int = MAX_RESPONSE_BYTES,
+        http1Only: Boolean = false,
     ): WebHttpResponse {
         require(maxBytes in 1..MAX_RESPONSE_BYTES)
         val normalizedMethod = method.trim().uppercase(Locale.ROOT)
@@ -96,7 +101,9 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
                 requestBuilder.get()
             }
             val request = requestBuilder.build()
-            val call = client.newCall(request)
+            // 部分站点对 HTTP/2 + 移动端 TLS 栈的组合下发反爬挑战页，允许调用方退回 HTTP/1.1。
+            val activeClient = if (http1Only) http1Client else client
+            val call = activeClient.newCall(request)
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
             activeCalls += call
             if (closed.get()) call.cancel()

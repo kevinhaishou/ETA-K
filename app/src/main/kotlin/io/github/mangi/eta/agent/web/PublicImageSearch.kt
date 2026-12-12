@@ -138,38 +138,40 @@ internal object PublicImageSearch {
         limit: Int,
         ensureActive: () -> Unit,
     ): ImageSearchPage {
-        // Bing 按 UA 与 TLS 指纹的组合给三种不同响应：
-        // 1) 桌面 UA 且指纹可信 -> 完整结果页
-        // 2) 桌面 UA 但指纹像爬虫 -> 反爬挑战页（只有 <script src="/rp/...gz.js">）
-        // 3) 移动 UA -> 精简页，只给十来条
-        // 逐个 UA 试探，取第一个真正含结果卡片的响应。
+        // Bing 对 Android Conscrypt + HTTP/2 的组合会下发反爬挑战页（正文只有
+        // <script src="/rp/...gz.js">），而同一请求退回 HTTP/1.1 就能正常返回；
+        // 不同 UA 又分别对应完整页 / 挑战页 / 精简页。因此协议与 UA 一起参与试探，
+        // 取第一个真正含结果卡片的响应。
         var lastEmpty: ImageSearchPage? = null
         var lastError: WebRequestException? = null
-        for (ua in USER_AGENTS) {
-            ensureActive()
-            val response = runCatching {
-                transport.request(
-                    rawUrl = url,
-                    headers = mapOf(
-                        "User-Agent" to ua,
-                        "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                    ),
-                    maxBytes = MAX_HTML_CHARS,
-                )
-            }.getOrElse { failure ->
-                if (failure is WebRequestException) lastError = failure
-                null
-            } ?: continue
-            if (response.status == 429) {
-                throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
+        for (http1Only in listOf(true, false)) {
+            for (ua in USER_AGENTS) {
+                ensureActive()
+                val response = runCatching {
+                    transport.request(
+                        rawUrl = url,
+                        headers = mapOf(
+                            "User-Agent" to ua,
+                            "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
+                        ),
+                        maxBytes = MAX_HTML_CHARS,
+                        http1Only = http1Only,
+                    )
+                }.getOrElse { failure ->
+                    if (failure is WebRequestException) lastError = failure
+                    null
+                } ?: continue
+                if (response.status == 429) {
+                    throw WebRequestException("SEARCH_RATE_LIMITED", "图片搜索站点暂时限制请求，请稍后重试", 429)
+                }
+                if (response.status !in 200..299) {
+                    throw WebRequestException("WEB_HTTP_ERROR", "图片搜索请求失败（HTTP ${response.status}）", response.status)
+                }
+                val html = WebResponseDecoder.decode(response).text
+                val page = parseBingImagesHtml(html, response.finalUrl, limit, ensureActive)
+                if (page.results.isNotEmpty()) return page
+                if (lastEmpty == null) lastEmpty = page
             }
-            if (response.status !in 200..299) {
-                throw WebRequestException("WEB_HTTP_ERROR", "图片搜索请求失败（HTTP ${response.status}）", response.status)
-            }
-            val html = WebResponseDecoder.decode(response).text
-            val page = parseBingImagesHtml(html, response.finalUrl, limit, ensureActive)
-            if (page.results.isNotEmpty()) return page
-            if (lastEmpty == null) lastEmpty = page
         }
         lastEmpty?.let { return it }
         lastError?.let { throw it }
