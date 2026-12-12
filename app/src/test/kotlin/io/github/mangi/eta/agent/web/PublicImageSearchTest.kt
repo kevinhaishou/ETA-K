@@ -95,6 +95,34 @@ class PublicImageSearchTest {
         assertNull(page.results[0].aspectRatio)
     }
 
+    @Test
+    fun antiBotChallengePageIsRecognizedNotTreatedAsEmpty() {
+        // 真实挑战页形态：正文极短，只挂一个 /rp/ 下的脚本，没有任何结果卡片。
+        val challenge = """<script type="text/javascript" crossorigin="anonymous" """ +
+            """nonce="8eVXgKZhQEU1Kdot4Q+7B/EaIURunlJLTVZYfzJ2WFo=" src="/rp/nerbQ9MVGBMcWuqfVPaHfsWXqDU.gz.js"></script>"""
+        assertTrue(PublicImageSearch.isAntiBotChallenge(challenge))
+
+        // 正常结果页有 iusc 卡片，不是挑战页。
+        assertFalse(PublicImageSearch.isAntiBotChallenge(ASYNC_FIXTURE))
+
+        // 站点真的返回空页（长度短但无 /rp/ 脚本）不算挑战，应按空结果处理。
+        assertFalse(PublicImageSearch.isAntiBotChallenge("<html><body>no cards</body></html>"))
+
+        // 超长页面即便含 /rp/ 也不当挑战页，避免把正常大页误判。
+        val longPage = "<html><body>" + "x".repeat(5_000) + "</body></html>"
+        assertFalse(PublicImageSearch.isAntiBotChallenge(longPage))
+    }
+
+    @Test
+    fun challengePageSurfacesDiagnosticsInsteadOfSilentEmpty() {
+        val challenge = """<script src="/rp/abc.gz.js"></script>"""
+        val page = PublicImageSearch.parseBingImagesHtml(challenge, "https://www.bing.com/images/async", 6)
+        assertTrue(page.results.isEmpty())
+        assertEquals("true", page.diagnostics["challenge"])
+        assertEquals(challenge.length.toString(), page.diagnostics["html_chars"])
+        assertEquals("0", page.diagnostics["anchor_count"])
+    }
+
     private companion object {
         // 取自真实 /images/async 响应的首屏卡片，保留原始 &quot; 实体与内嵌 JSON。
         const val CARD_ONE = """<a aria-label="猫 的图像结果" role="link" class="iusc" style="height:180px;width:214px" m="{&quot;sid&quot;:&quot;&quot;,&quot;cturl&quot;:&quot;&quot;,&quot;cid&quot;:&quot;NepQP+Yr&quot;,&quot;purl&quot;:&quot;https://nademo.jp/cat_matatabi/&quot;,&quot;murl&quot;:&quot;https://nademo.jp/wp-content/uploads/cat_blue.jpg&quot;,&quot;turl&quot;:&quot;https://ts2.mm.bing.net/th?id=OIP.NepQP-Yr_5_NZHq3dWX5-gHaFj&amp;pid=15.1&quot;,&quot;md5&quot;:&quot;abc&quot;,&quot;shkey&quot;:&quot;k&quot;,&quot;t&quot;:&quot;猫にまたたびは安全？効果的な与え方と危険性について詳しく解説&quot;,&quot;desc&quot;:&quot;説明&quot;}" href="/images/search?view=detailV2&amp;ccid=x"><img class="cimg mimg" height="180" width="214" src="https://tse1.mm.bing.net/th?id=OIP.NepQP-Yr_5_NZHq3dWX5-gHaFj" alt="猫 的图像结果"/></a>"""

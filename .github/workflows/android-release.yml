@@ -16,12 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 与打包并行且不接触签名 Secrets；失败不影响 APK 上传，但会阻止发版草稿
-  # 恒失败的上游遗留：Lint 只做静态检查不参与 APK 产物，单元测试长期红。
-  # 禁用后不再与打包抢 runner 资源，run 状态也不再恒 failure。需要时把 if 改回 true。
+  # 与打包并行且不接触签名 Secrets；失败不影响 APK 上传，但会阻止发版草稿。
+  # Lint 是上游遗留的长期红项，只做静态检查不参与 APK 产物，因此这里只跑单测：
+  # 让新增用例真正被执行，同时不让历史 lint 问题把整个 job 拉成恒 failure。
   verify:
-    if: false
-    name: Lint 与单元测试
+    name: 单元测试
     runs-on: ubuntu-latest
     # Debug 构建以外的 lint + 单测在免费 runner 上会超过 40 分钟，放宽以免被取消
     timeout-minutes: 90
@@ -35,10 +34,10 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: Lint 与单元测试
+      - name: 单元测试
         run: >-
           ./gradlew --no-daemon --no-configuration-cache --continue
-          :app:lintDebug :app:testDebugUnitTest
+          :app:testDebugUnitTest
 
       - name: 上传检查报告
         if: failure()
