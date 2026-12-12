@@ -14,7 +14,8 @@ class PublicImageSearchTest {
         assertEquals("www.bing.com", url.host)
         assertEquals("/images/async", url.encodedPath)
         assertEquals("猫 + 少女", url.queryParameter("q"))
-        assertEquals("12", url.queryParameter("count"))
+        // 6*2=12 会被下限夹到 20：分片端点小于 20 条时 Bing 会回更少的卡片。
+        assertEquals("20", url.queryParameter("count"))
         assertEquals("1", url.queryParameter("first"))
         assertEquals("zh-CN", url.queryParameter("mkt"))
 

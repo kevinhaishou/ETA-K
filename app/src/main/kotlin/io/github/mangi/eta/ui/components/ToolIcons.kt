@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.material.icons.rounded.Key
@@ -79,6 +80,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> Icons.Rounded.Language
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> Icons.Rounded.TravelExplore
     "browser_read" -> Icons.AutoMirrored.Rounded.MenuBook
+    "image_search", "搜索图片", "搜尋圖片", "Image Search" -> Icons.Rounded.ImageSearch
     "fetch_url" -> Icons.AutoMirrored.Rounded.Article
     "browser_interact" -> Icons.Rounded.AdsClick
     "browser_screenshot" -> Icons.Rounded.ScreenshotMonitor
