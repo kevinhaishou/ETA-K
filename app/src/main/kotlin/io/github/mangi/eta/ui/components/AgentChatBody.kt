@@ -412,6 +412,11 @@ private fun AgentChatScaffold(
     val chatBackdrop = if (isCoui) null else rememberGlassBackdrop()
     val couiChatBackdrop = if (isCoui) rememberCouiPageBackdrop(CouiTheme.colorScheme.backgroundWithCard) else null
     val couiCapture = if (couiChatBackdrop == null) Modifier else Modifier.layerBackdrop(couiChatBackdrop)
+    // 输入栏是消息列表的后绘制兄弟节点，采样页面级 backdrop 时看不到从它下方滚过的
+    // 消息卡片。这里把消息列表层合成为输入栏专用 backdrop，让玻璃同时折射壁纸与内容。
+    // 运行时着色器不可用时该函数返回 null，输入栏自动退回 chatBackdrop。
+    val (inputBarBackdrop, inputBarCaptureModifier) =
+        rememberCompositeGlassBackdrop(chatBackdrop)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -437,7 +442,7 @@ private fun AgentChatScaffold(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
-                glassBackdrop = chatBackdrop,
+                glassBackdrop = inputBarBackdrop ?: chatBackdrop,
                 couiBackdrop = couiChatBackdrop,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
@@ -480,6 +485,7 @@ private fun AgentChatScaffold(
                     isStreaming = isStreaming,
                     topInset = topInset,
                     bottomInset = bottomPadding,
+                    extraCaptureModifier = inputBarCaptureModifier,
                     keepBottomAnchored = keepBottomAnchored,
                     onBottomAnchorChanged = onBottomAnchorChanged,
                     onSuggestionClick = onSuggestionClick,
@@ -517,6 +523,8 @@ internal fun AgentConversationMessages(
     onBottomAnchorChanged: (Boolean) -> Unit,
     assistantOverlay: Boolean = false,
     topInset: Dp = 0.dp,
+    /** 合成玻璃 backdrop 的捕获修饰符；为空时退回本函数自建的 messagesBackdrop。 */
+    extraCaptureModifier: Modifier = Modifier,
     onSuggestionClick: (String) -> Unit = {},
     onRunTraceClick: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
@@ -813,6 +821,8 @@ internal fun AgentConversationMessages(
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
     val messagesBackdrop = if (isCoui || assistantOverlay) null else rememberGlassBackdrop()
+    // 有合成 backdrop 时，消息列表成为它的内容源，输入栏才能折射到滚过其下方的卡片。
+    val messagesCaptureModifier = extraCaptureModifier.captureGlassBackdrop(messagesBackdrop)
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -820,7 +830,7 @@ internal fun AgentConversationMessages(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
-                    .captureGlassBackdrop(messagesBackdrop)
+                    .then(messagesCaptureModifier)
                     .scrollEndHaptic()
                     .nestedScroll(historyPaging.scrollConnection)
                     .overScrollVertical(),

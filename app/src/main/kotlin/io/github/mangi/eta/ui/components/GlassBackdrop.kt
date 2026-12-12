@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
@@ -46,6 +48,37 @@ internal fun rememberGlassBackdrop(
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
     if (backdrop == null) this else layerBackdrop(backdrop)
+
+/**
+ * 组合壁纸层与前景滚动层为单一 [LayerBackdrop]：专供聊天输入栏与悬浮按钮使用。
+ *
+ * 背景：输入栏是消息列表的后绘制兄弟节点，它采样的 backdrop 只能拿到挂载节点自身的
+ * 绘制内容，因此直接复用页面级 backdrop 时看不到从它下方滚过的消息卡片，玻璃只剩
+ * 壁纸底色。这里把「壁纸层」与「消息列表层」合成一个 backdrop，让输入栏同时折射
+ * 两者，得到液态玻璃那种随内容滚动的通透感。
+ *
+ * 只在运行时着色器可用时启用；不支持时返回 null，调用方退回原有页面级 backdrop。
+ */
+@Composable
+internal fun rememberCompositeGlassBackdrop(
+    baseBackdrop: Backdrop?,
+    fallbackColor: Color = MiuixTheme.colorScheme.surface,
+): Pair<LayerBackdrop?, Modifier> {
+    if (!isRuntimeShaderSupported()) return null to Modifier
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val backdrop = rememberLayerBackdrop {
+        if (baseBackdrop != null) {
+            val attached = coordinates?.takeIf { it.isAttached }
+            with(baseBackdrop) { drawBackdrop(this@rememberLayerBackdrop, attached) }
+        } else if (fallbackColor.alpha > 0f) {
+            drawRect(fallbackColor)
+        }
+        drawContent()
+    }
+    return backdrop to Modifier
+        .onGloballyPositioned { coordinates = it }
+        .layerBackdrop(backdrop)
+}
 
 /**
  * 按需录制根场景的 Backdrop 代理：仅当弹窗、底部抽屉或气泡菜单实际采样时才将根容器
