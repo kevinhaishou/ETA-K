@@ -1639,7 +1639,6 @@
   <string name="chat_quote_selection_hint">Tip: select text, tap Copy in the system menu, then tap Quote to quote just that part</string>
   <string name="link_confirm_title">Open external app?</string>
   <string name="link_confirm_summary">This link uses the custom scheme "%1$s://" and will switch to another app.</string>
-  <string name="link_confirm_open_app">Open App</string>
   <string name="link_confirm_mode_always">Ask every time</string>
   <string name="link_confirm_mode_24h">Don\'t ask for 24 hours</string>
   <string name="link_confirm_mode_never">Never ask again</string>

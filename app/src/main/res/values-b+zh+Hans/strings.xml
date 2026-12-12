@@ -1618,7 +1618,6 @@
   <string name="chat_quote_selection_hint">提示：选中文字后在系统菜单点「复制」，再点「引用」即可只引用选中的部分</string>
   <string name="link_confirm_title">打开外部应用？</string>
   <string name="link_confirm_summary">该链接使用自定义协议「%1$s://」，将切换到其他应用。</string>
-  <string name="link_confirm_open_app">打开应用</string>
   <string name="link_confirm_mode_always">每次询问</string>
   <string name="link_confirm_mode_24h">24 小时内不再提示</string>
   <string name="link_confirm_mode_never">不再提示</string>
