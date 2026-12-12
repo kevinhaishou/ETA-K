@@ -30,7 +30,9 @@ class AgentBrowserActivityTest {
         val context = RuntimeEnvironment.getApplication()
         val intent = AgentBrowserActivity.createIntent(context, "conversation-a")
         assertEquals(ComponentName(context, AgentBrowserActivity::class.java), intent.component)
-        assertEquals("conversation-a", intent.getStringExtra("io.github.mangi.eta.extra.BROWSER_SESSION_KEY"))
+        // 包名在 feb618c0 从 mangi.eta 改到 kevinhaishou.etak，硬编码旧 key 会失效；
+        // 直接引用常量，后续再改名也不会漂移。
+        assertEquals("conversation-a", intent.getStringExtra(AgentBrowserActivity.EXTRA_SESSION_KEY))
     }
 
     @Test

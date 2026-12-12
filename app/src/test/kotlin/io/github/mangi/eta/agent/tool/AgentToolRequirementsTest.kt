@@ -15,7 +15,10 @@ class AgentToolRequirementsTest {
     fun everyRegisteredToolHasExactlyOneRequirement() {
         val tools = catalog(root = true).also { CharacterMemoryTools.appendSchemas(it) }
         val executionOnly = setOf("input_text", "replace_text", "clear_text", "paste_text")
-        assertEquals(AgentToolRequirements.toolNames - executionOnly, tools.names())
+        // generate_image 由「设置 → AI 生图」开关按需注入（AgentRuntimeRunExecutor），
+        // 不参与 AgentToolCatalog.build 的静态目录，因此从静态目录的断言里排除。
+        val conditionallyInjected = setOf("generate_image")
+        assertEquals(AgentToolRequirements.toolNames - executionOnly - conditionallyInjected, tools.names())
         executionOnly.forEach { name -> assertFalse("$name 仅保留执行兼容，不再向模型暴露", name in tools.names()) }
         assertEquals(tools.length(), tools.names().size)
         assertFalse(tools.toString().contains("rootRequirement"))

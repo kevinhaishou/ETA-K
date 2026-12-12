@@ -10,7 +10,9 @@ import io.github.mangi.eta.agent.voice.offline.OfflineAsrCatalog
 import io.github.mangi.eta.agent.voice.local.LocalSpeechEngine
 import io.github.mangi.eta.agent.voice.offline.OfflineAsrService
 import io.github.mangi.eta.agent.voice.offline.OfflineAsrStore
+import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
@@ -102,7 +104,7 @@ internal class SpeechInputController(
                 // 系统识别由本机服务自己开麦，不抢音频焦点，也不经过录音缓冲。
                 if (config.asr == AsrProvider.SYSTEM) {
                     val text = recognizeSystem()
-                    if (text.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "没有识别到语音，请重试")
+                    if (text.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, AppStrings.get(R.string.voice_i18n_no_speech_recognized, "没有识别到语音，请重试"))
                     val final = refined(session, config.refineTranscript, text)
                     if (generation == session) {
                         cancel()
@@ -213,7 +215,7 @@ internal class SpeechInputController(
                         recording?.cancel()
                     }
                 }
-                if (text.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "没有识别到语音，请重试")
+                if (text.isBlank()) throw SpeechFailure(SpeechErrorCode.NO_SPEECH, AppStrings.get(R.string.voice_i18n_no_speech_recognized, "没有识别到语音，请重试"))
                 val final = refined(session, config.refineTranscript, text)
                 if (generation == session) {
                     val holdMode = mutableState.value.holdToTalk
@@ -319,7 +321,7 @@ internal class SpeechInputController(
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
             SpeechFailure(SpeechErrorCode.NETWORK, "本机识别服务暂时不可用，请稍后重试")
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-            SpeechFailure(SpeechErrorCode.NO_SPEECH, "没有识别到语音，请重试")
+            SpeechFailure(SpeechErrorCode.NO_SPEECH, AppStrings.get(R.string.voice_i18n_no_speech_recognized, "没有识别到语音，请重试"))
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
             SpeechFailure(SpeechErrorCode.AUDIO, "识别服务正忙，请稍后重试")
         SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CLIENT ->

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.data.repository
 
+import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.CustomBody
@@ -158,7 +159,9 @@ class GeminiProviderConfigurationTest {
         val updated = draft.toProvider(source)
         assertTrue(updated is GeminiProviderSetting)
         assertEquals(draft, ProviderConfigDraft.from(updated))
-        assertEquals("", draft.endpointMode)
+        // GeminiEndpointMode.normalize 会把空值规范成 AI_STUDIO（1c48126c 起），
+        // 不再是空串；这里断言规范化后的实际值。
+        assertEquals(GeminiEndpointMode.AI_STUDIO, draft.endpointMode)
         assertNull(providerAccountAuthMode(updated))
     }
 
