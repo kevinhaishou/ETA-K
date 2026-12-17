@@ -21,6 +21,7 @@ import io.github.mangi.eta.ui.components.coui.CouiSettingsIcon
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.data.model.AppearanceUiStyle
+import androidx.compose.material.icons.Icons
 
 @Composable
 internal fun LanguagePreference(

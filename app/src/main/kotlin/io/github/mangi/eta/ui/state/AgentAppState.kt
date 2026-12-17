@@ -117,6 +117,8 @@ internal class AgentAppState(
     private var conversationPersistence = AgentConversationPersistence(initialConversations)
     private var currentReasoningCapabilities: ModelReasoningCapabilities? = null
     private var currentDraftReasoningCustomized = false
+    // 附件归属版本号：切换会话/导入时自增，用于丢弃过期的附件写入。
+    private var fileAttachmentOwnerVersion = 0L
     private var localPrefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var providers: List<ProviderSetting> = emptyList()
     private var defaultModelId: String? = null
