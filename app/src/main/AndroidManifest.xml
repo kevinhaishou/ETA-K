@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.READ_ASSIST_STRUCTURE_SCREEN_CONTENT" />
@@ -38,10 +40,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <permission
-        android:name="io.github.mangi.eta.permission.CONTROL_ACCESSIBILITY_PROTECTION"
+        android:name="io.github.kevinhaishou.etak.permission.CONTROL_ACCESSIBILITY_PROTECTION"
         android:protectionLevel="signature" />
 
-    <uses-permission android:name="io.github.mangi.eta.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
+    <uses-permission android:name="io.github.kevinhaishou.etak.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
 
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
@@ -65,6 +67,10 @@
         android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round">
+
+        <!-- 允许 shell 侧 perfetto/simpleperf 采样，用于 baseline profile 采集。
+             profileableByShell 是 <profileable> 的属性，不能直接写在 <application> 上。 -->
+        <profileable android:shell="true" />
 
         <activity
             android:name=".ui.MainActivity"
@@ -97,12 +103,23 @@
             android:theme="@style/Theme.Eta"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 崩溃自救：独立 :crash 进程，主进程挂掉后仍能展示堆栈并导出诊断包 -->
+        <activity
+            android:name=".ui.screens.crash.CrashReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":crash" />
+
+        <service
+            android:name=".ui.screens.crash.CrashOverlayService"
+            android:exported="false"
+            android:process=":crash" />
+
         <activity
             android:name=".agent.voice.EtaVoiceAssistActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
-            android:process=":voice"
             android:showWhenLocked="true"
             android:theme="@style/Theme.EtaVoiceAssistBridge">
             <intent-filter>
@@ -130,6 +147,7 @@
             android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
 
+
         <service
             android:name=".agent.voice.EtaRecognitionService"
             android:exported="true"
@@ -143,6 +161,17 @@
                 android:name="android.speech"
                 android:resource="@xml/recognition_service" />
         </service>
+
+        <service
+            android:name=".agent.voice.offline.OfflineAsrService"
+            android:exported="false"
+            android:process=":asr" />
+
+        <!-- 离线识别（GGUF/Vosk）：原生库只在这条进程里加载，崩了也不牵连聊天。 -->
+        <service
+            android:name=".agent.voice.local.LocalSpeechService"
+            android:exported="false"
+            android:process=":local_speech" />
 
         <service
             android:name=".agent.voice.EtaAssistantOverlayService"
@@ -201,10 +230,21 @@
 
         <provider
             android:name=".agent.accessibility.AgentAccessibilityHealthProvider"
-            android:authorities="io.github.mangi.eta.accessibility.health"
+            android:authorities="io.github.kevinhaishou.etak.accessibility.health"
             android:exported="true"
             android:grantUriPermissions="false"
             android:permission="android.permission.MANAGE_ACCESSIBILITY" />
+
+        <!-- AI 生图产物分享：GeneratedImageStore 落盘的图片通过 FileProvider 外用 -->
+        <provider
+            android:name=".agent.imagegen.EtaFileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/eta_file_paths" />
+        </provider>
 
         <receiver
             android:name=".agent.scheduler.ScheduledTaskAlarmReceiver"
@@ -225,16 +265,6 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
-
-        <provider
-            android:name=".agent.imagegen.EtaFileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/eta_file_paths" />
-        </provider>
     </application>
 
 </manifest>

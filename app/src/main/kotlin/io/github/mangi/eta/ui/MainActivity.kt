@@ -45,13 +45,8 @@ class MainActivity : ComponentActivity() {
         installStartupSplash { contentReady }
         clearLegacyApplicationNightModeOverride()
         enableEdgeToEdge()
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AgentRuntimeService.keepScreenOn.collect { enabled ->
-                    if (enabled) window.addFlags(FLAG_KEEP_SCREEN_ON) else window.clearFlags(FLAG_KEEP_SCREEN_ON)
-                }
-            }
-        }
+        // 必须在 enableEdgeToEdge 之后：它会重写 window 属性。
+        applyPreferredRefreshRate()
         launchRequests = MainActivityLaunchRequests.restore(savedInstanceState, intent)
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
@@ -73,6 +68,7 @@ class MainActivity : ComponentActivity() {
                 AgentAppTheme(
                     appearance = appearance,
                     provideGlassHost = true,
+                    applyInterfaceScale = true,
                     onResolvedDarkModeChange = ::updateSystemBars,
                 ) {
                     AgentAppRoot(
@@ -226,16 +222,39 @@ class MainActivity : ComponentActivity() {
         internal var isInForeground: Boolean = false
             private set
 
-        const val ACTION_OPEN_TERMINAL = "io.github.mangi.eta.action.OPEN_TERMINAL"
-        const val ACTION_OPEN_MCP_SERVER_HOST = "io.github.mangi.eta.action.OPEN_MCP_SERVER_HOST"
-        /** 运行浮层的结果卡片回到本体：App 发起的 run 带会话 ID，直接打开该会话。 */
-        const val ACTION_OPEN_CONVERSATION_ID = "io.github.mangi.eta.action.OPEN_CONVERSATION_ID"
-        const val EXTRA_CONVERSATION_ID = "io.github.mangi.eta.extra.CONVERSATION_ID"
+        const val ACTION_OPEN_TERMINAL = "io.github.kevinhaishou.etak.action.OPEN_TERMINAL"
+        const val ACTION_OPEN_MCP_SERVER_HOST =
+            "io.github.kevinhaishou.etak.action.OPEN_MCP_SERVER_HOST"
+        const val ACTION_OPEN_SCHEDULED_TASK_DETAIL =
+            "io.github.kevinhaishou.etak.action.OPEN_SCHEDULED_TASK_DETAIL"
+        const val EXTRA_SCHEDULED_TASK_ID =
+            "io.github.kevinhaishou.etak.extra.SCHEDULED_TASK_ID"        /** 运行浮层的结果卡片回到本体：App 发起的 run 带会话 ID，直接打开该会话。 */
+        const val ACTION_OPEN_CONVERSATION_ID = "io.github.kevinhaishou.etak.action.OPEN_CONVERSATION_ID"
+        const val EXTRA_CONVERSATION_ID = "io.github.kevinhaishou.etak.extra.CONVERSATION_ID"
         /** 系统助手等外部入口发起的 run 按来源与会话键归档，回到本体时打开对应的归档会话。 */
-        const val ACTION_OPEN_ARCHIVED_CONVERSATION = "io.github.mangi.eta.action.OPEN_ARCHIVED_CONVERSATION"
-        const val EXTRA_HANDOFF_SOURCE = "io.github.mangi.eta.extra.HANDOFF_SOURCE"
-        const val EXTRA_CONVERSATION_KEY = "io.github.mangi.eta.extra.CONVERSATION_KEY"
-        const val ACTION_OPEN_SCHEDULED_TASK_DETAIL = "io.github.mangi.eta.action.OPEN_SCHEDULED_TASK_DETAIL"
-        const val EXTRA_SCHEDULED_TASK_ID = "io.github.mangi.eta.extra.SCHEDULED_TASK_ID"
+        const val ACTION_OPEN_ARCHIVED_CONVERSATION = "io.github.kevinhaishou.etak.action.OPEN_ARCHIVED_CONVERSATION"
+        const val EXTRA_HANDOFF_SOURCE = "io.github.kevinhaishou.etak.extra.HANDOFF_SOURCE"
+        const val EXTRA_CONVERSATION_KEY = "io.github.kevinhaishou.etak.extra.CONVERSATION_KEY"
+
+        /**
+         * 本应用窗口的刷新率上限。
+         *
+         * 聊天界面绝大多数时间是静态文本，屏幕却按系统全局设置跑满高刷。
+         * 把窗口帧率压到 60Hz：滚动仍然跟手，但静态阅读时 GPU/显示链路
+         * 的刷新次数减半，直接省电。只作用于本应用窗口，不改系统设置。
+         */
+        private const val PREFERRED_REFRESH_RATE = 60f
     }
+
+    /**
+     * 只对本 Activity 的窗口声明刷新率偏好，不影响系统全局设置。
+     * 设备不支持该帧率时系统会自动回落到最接近的一档。
+     */
+    private fun applyPreferredRefreshRate() {
+        runCatching {
+            window.attributes = window.attributes.apply {
+                preferredRefreshRate = PREFERRED_REFRESH_RATE
+            }
+        }
+        }
 }

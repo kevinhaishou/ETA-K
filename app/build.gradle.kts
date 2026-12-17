@@ -39,7 +39,8 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        // 独立标识：namespace 保持上游包结构，安装包 id 独立，可与官方 Eta 并存
+        applicationId = "io.github.kevinhaishou.etak"
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
@@ -49,6 +50,27 @@ android {
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
             abiFilters += "arm64-v8a"
+        }
+
+        // 离线识别原生层：transcribe.cpp + CPU-only ggml，产出 libeta_transcribe_jni.so。
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DGGML_NATIVE=OFF",
+                    "-DGGML_OPENMP=OFF",
+                    "-DGGML_BLAS=OFF",
+                )
+                cppFlags += "-O2"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/local-speech/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -72,7 +94,12 @@ android {
         }
         release {
             versionNameSuffix = buildMetadataSuffix
-            signingConfig = signingConfigs.findByName("release")
+            // 没有发布证书时回退 debug 签名：release 编译（R8 + 资源压缩）依旧可用，
+            // 且与已安装的 debug 包同签名，可直接覆盖升级
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // 开启 R8 代码裁剪与资源压缩：未裁剪的 release 单 dex 段就有 67MB，
+            // 且缺失内联/去虚拟化带来的运行期收益。Room 反射加载 EtaDatabase_Impl
+            // 的保留规则已在 proguard-rules.pro 中显式声明。
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -95,6 +122,8 @@ android {
 
     androidResources {
         localeFilters += listOf("en", "b+zh+Hans", "b+zh+Hant")
+        // 只打包声明的语言，资源裁剪才有对象可裁
+        generateLocaleConfig = false
     }
 
     packaging {
@@ -166,9 +195,19 @@ dependencies {
         implementation(libs.androidx.compose.window.size)
         implementation(libs.androidx.core.ktx)
     }
+    // ETA-K 定制：界面沿用 Material Icons（上游 v4.0.1 已迁移到 Miuix Symbol，
+    // 但 ETA-K 的 Coui 页面与部分屏幕仍依赖它）。
+    implementation(libs.material.icons.extended)
+    // ETA-K 定制：Coui 组件体系（圆角卡片/毛玻璃/按钮），与 Miuix 双体系共存。
+    implementation(libs.coui.ui)
+    implementation(libs.coui.preference)
+    implementation(libs.coui.icons)
+    implementation(libs.coui.blur)
+    implementation(libs.coui.squircle)
     implementation(libs.miuix.ui)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
+    // 上游 v4.0.1 新增的 Miuix 符号图标体系
     implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.material)
     implementation(libs.miuix.nav)
@@ -185,6 +224,10 @@ dependencies {
     // DataStore：Provider / Model 结构化 JSON 与当前选中 ID 等键值
     implementation(libs.datastore.preferences)
 
+    // 离线识别原生库（构建时由 CI 下载，不入仓库）
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
+    // 离线识别：Vosk 的 Java 绑定（原生 .so 由 AAR 自带，仅 arm64 生效）
+    implementation("com.alphacephei:vosk-android:0.3.75")
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

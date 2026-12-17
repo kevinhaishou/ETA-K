@@ -70,3 +70,63 @@
 -keep class io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayCommandMain {
     public static void main(java.lang.String[]);
 }
+
+# ── Room ───────────────────────────────────────────────────────────────────
+# RoomDatabase 通过 Class.forName("<db>_Impl") 反射加载 KSP 生成的实现类，
+# R8 无法从字节码推断引用，必须显式保留类名，否则 release 启动即崩溃：
+# Cannot find implementation for ... EtaDatabase. EtaDatabase_Impl does not exist.
+-keep class io.github.mangi.eta.data.db.** { *; }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# ── 本机离线识别的 JNA / Vosk 保留规则 ───────────────────────────────────────
+# vosk-android 通过 JNA 绑定 libvosk，JNA 在运行时用反射读取 com.sun.jna.Pointer.peer
+# 的字段 ID。R8 混淆该字段后，原生侧拿不到 field ID，实测抛：
+#   UnsatisfiedLinkError: Can't obtain peer field ID for class com.sun.jna.Pointer
+# 表现为「本机模型加载失败」（session-error=CONFIGURATION），语音点击后立刻报错。
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
+# org.vosk 的 JNI 方法与类名字符串由原生库反向查找，同样不能混淆或裁剪。
+-keep class org.vosk.** { *; }
+-keepclassmembers class org.vosk.** { *; }
+-dontwarn org.vosk.**
+
+# ── QuickJS JNI 绑定 ─────────────────────────────────────────────────────────
+# libeta_quickjs.so 导出的符号名是固定的 Java_io_github_mangi_eta_agent_plugin_js_
+# QuickJsNativeBridge_nativeXxx，类名或方法名一旦被 R8 改写，JNI 反查就会失败并抛
+# UnsatisfiedLinkError。AGP 默认规则已覆盖「含 native 方法的类」，这里再显式钉一次，
+# 避免后续调整默认 proguard 配置时被静默打破。
+-keep class io.github.mangi.eta.agent.plugin.js.QuickJsNativeBridge { *; }
+-keepclasseswithmembernames class io.github.mangi.eta.agent.plugin.js.** {
+    native <methods>;
+}
+
+# nativeEval 内部用 GetObjectClass(bridge) + GetMethodID(cls, "call",
+# "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;") 按名字反射调用宿主回调。
+# 实现类 PluginHostBridge 不在 js 包内，上面的规则覆盖不到，R8 会把 call 改名，
+# JNI 按名字查不到就抛 NoSuchMethodError，入口脚本整段失败、工具注册为空。
+# 这里把接口方法名和所有实现类的方法名一并钉住。
+-keepclassmembers interface io.github.mangi.eta.agent.plugin.js.QuickJsNativeBridge$HostBridge {
+    java.lang.String call(java.lang.String, java.lang.String);
+}
+-keepclassmembers class * implements io.github.mangi.eta.agent.plugin.js.QuickJsNativeBridge$HostBridge {
+    java.lang.String call(java.lang.String, java.lang.String);
+}
+
+# ── ViewModel 反射构造 ───────────────────────────────────────────────────────
+# ViewModelProvider.AndroidViewModelFactory 通过反射查找 (Application) 构造器；
+# SavedStateViewModelFactory 还会找 (Application, SavedStateHandle)。
+# R8 裁掉这些构造器后，打开首页直接抛：
+#   RuntimeException: Cannot create an instance of class <混淆名>
+# 实测崩溃点 AgentAppViewModel（mapping 里映射为 xb）。
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep,allowoptimization class * extends androidx.lifecycle.ViewModel {
+    <init>(android.app.Application);
+    <init>(android.app.Application, androidx.lifecycle.SavedStateHandle);
+}
+# AndroidViewModel 子类由 AndroidViewModelFactory 按 (Application) 构造
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+}
