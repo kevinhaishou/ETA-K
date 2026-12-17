@@ -12,7 +12,6 @@ import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-
 internal suspend fun recognizeOpenAiCompatibleSpeech(
     config: OpenAiCompatibleAsrConfig,
     key: String,

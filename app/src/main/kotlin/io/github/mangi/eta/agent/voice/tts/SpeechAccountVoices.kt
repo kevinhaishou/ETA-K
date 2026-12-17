@@ -18,7 +18,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-
 /** 从支持音色列表接口的服务商实时拉取当前账号可用音色（含复刻/设计/系统音色）。 */
 internal suspend fun fetchAccountVoices(
     settings: SpeechSettings,

@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.datastore
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 
 internal object SettingsDataStore {
     private val SPEECH_SETTINGS = stringPreferencesKey("speech_settings_v1")
@@ -173,8 +175,10 @@ internal object SettingsDataStore {
     private val APPEARANCE_PALETTE_STYLE = stringPreferencesKey("appearance_palette_style")
     private val APPEARANCE_ACCENT_COLOR = stringPreferencesKey("appearance_accent_color")
     private val APPEARANCE_PURE_BLACK_ENABLED = booleanPreferencesKey("appearance_pure_black_enabled")
+    private val APPEARANCE_BLUR_ENABLED = booleanPreferencesKey("appearance_blur_enabled")
     private val APPEARANCE_PROGRESSIVE_BLUR_ENABLED =
         booleanPreferencesKey("appearance_progressive_blur_enabled")
+    private val APPEARANCE_TOP_BAR_BLUR_STYLE = stringPreferencesKey("appearance_top_bar_blur_style")
     private val APPEARANCE_SWIPE_DISMISS_ENABLED =
         booleanPreferencesKey("appearance_swipe_dismiss_enabled")
     private val APPEARANCE_PREDICTIVE_BACK_ENABLED =
@@ -183,7 +187,26 @@ internal object SettingsDataStore {
         floatPreferencesKey("appearance_density_scale")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
-    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
+    internal object DefaultUiStyleMigration : DataMigration<Preferences> {
+        private val revision = intPreferencesKey("appearance_ui_style_default_revision")
+
+        override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+            (currentData[revision] ?: 0) < AppearanceUiStyle.DEFAULT_REVISION
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply {
+                // 只在切换默认样式时清除旧选择，后续启动尊重用户重新选择的样式。
+                remove(APPEARANCE_UI_STYLE)
+                this[revision] = AppearanceUiStyle.DEFAULT_REVISION
+            }
+
+        override suspend fun cleanUp() = Unit
+    }
+
+    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+        name = STORE_NAME,
+        produceMigrations = { listOf(DefaultUiStyleMigration) },
+    )
 
     @Volatile
     private lateinit var dataStore: DataStore<Preferences>
@@ -377,12 +400,14 @@ internal object SettingsDataStore {
             paletteStyle = AppearancePaletteStyle.fromPersistedValue(this[APPEARANCE_PALETTE_STYLE]),
             accentColor = AppearanceAccentColor.fromPersistedValue(this[APPEARANCE_ACCENT_COLOR]),
             pureBlackEnabled = this[APPEARANCE_PURE_BLACK_ENABLED] ?: false,
+            blurEnabled = this[APPEARANCE_BLUR_ENABLED] ?: true,
             progressiveBlurEnabled = this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] ?: true,
+            topBarBlurStyle = AppearanceTopBarBlurStyle.fromPersistedValue(
+                this[APPEARANCE_TOP_BAR_BLUR_STYLE],
+            ),
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
             predictiveBackEnabled = this[APPEARANCE_PREDICTIVE_BACK_ENABLED] ?: true,
-            densityScale = normalizeAppearanceDensityScale(
-                this[APPEARANCE_DENSITY_SCALE] ?: DEFAULT_APPEARANCE_DENSITY_SCALE,
-            ),
+            interfaceScale = this[APPEARANCE_INTERFACE_SCALE] ?: 1f,
         ),
     )
 
@@ -392,7 +417,9 @@ internal object SettingsDataStore {
         this[APPEARANCE_PALETTE_STYLE] = settings.paletteStyle.persistedValue
         this[APPEARANCE_ACCENT_COLOR] = settings.accentColor.persistedValue
         this[APPEARANCE_PURE_BLACK_ENABLED] = settings.pureBlackEnabled
+        this[APPEARANCE_BLUR_ENABLED] = settings.blurEnabled
         this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = settings.progressiveBlurEnabled
+        this[APPEARANCE_TOP_BAR_BLUR_STYLE] = settings.topBarBlurStyle.persistedValue
         this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled
         this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = settings.predictiveBackEnabled
         this[APPEARANCE_DENSITY_SCALE] = normalizeAppearanceDensityScale(settings.densityScale)

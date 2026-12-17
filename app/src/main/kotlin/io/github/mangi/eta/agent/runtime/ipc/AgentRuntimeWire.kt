@@ -2,7 +2,6 @@ package io.github.mangi.eta.agent.runtime.ipc
 
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
-
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
@@ -30,6 +29,7 @@ import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
 import io.github.mangi.eta.agent.runtime.archive.AgentLegacyConversationProjection
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 /**
  * AgentRuntime 跨进程通信协议。
@@ -54,7 +54,7 @@ internal object AgentRuntimeWire {
     )
 
     /** bind 获取服务端 Messenger 的 Intent action。 */
-    const val ACTION_BIND = "io.github.mangi.eta.agent.runtime.BIND"
+    const val ACTION_BIND = "io.github.kevinhaishou.etak.agent.runtime.BIND"
 
     // Messenger.what
     /** client -> service：开始一次 Agent 运行，[Message.replyTo] 携带 client Messenger。 */
@@ -105,10 +105,10 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
-    /** client -> service：单独取消当前活跃 run 中的某一个子智能体实例，不中断父运行或兄弟实例。 */
+    /** client -> service：请求按用户意图取消某个正在运行的子智能体。 */
     const val MSG_CANCEL_SUBAGENT = 20
 
-    private const val MODULE_PACKAGE = "io.github.mangi.eta"
+    private const val MODULE_PACKAGE = "io.github.kevinhaishou.etak"
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
     private const val KEY_TYPE = "type"
@@ -137,6 +137,7 @@ internal object AgentRuntimeWire {
     private const val KEY_GEMINI_ENDPOINT_MODE = "gemini_endpoint_mode"
     private const val KEY_VERTEX_PROJECT = "vertex_project"
     private const val KEY_VERTEX_LOCATION = "vertex_location"
+    private const val KEY_SUPPORTS_SEARCH_SUGGESTIONS = "supports_search_suggestions"
     private const val KEY_HOSTED_WEB_SEARCH_ENABLED = "hosted_web_search_enabled"
     private const val KEY_TERMINAL_TOOLS = "terminal_tools"
     private const val KEY_BROWSER_TOOLS = "browser_tools"
@@ -782,6 +783,11 @@ internal object AgentRuntimeWire {
                 putBoolean("terminal_tools", event.terminalTools)
             }
 
+            is AgentEvent.PlannerNotesApplied -> {
+                putString(KEY_TYPE, "planner_notes_applied")
+                putInt("chars", event.chars)
+            }
+
             is AgentEvent.RoundStarted -> {
                 putString(KEY_TYPE, "round_started")
                 putInt("round", event.round)
@@ -854,9 +860,14 @@ internal object AgentRuntimeWire {
                 putInt("content_chars", event.contentChars)
                 putString("replacement_content", event.replacementContent)
                 event.elapsedMs?.let { putLong("elapsed_ms", it) }
-                if (event.sources.isNotEmpty()) {
-                    putString("sources_json", json.encodeToString(event.sources))
-                }
+            }
+
+            is AgentEvent.SearchSuggestions -> {
+                require(SearchSuggestionsPayload.isValidHtml(event.html)) { "SEARCH_SUGGESTIONS_INVALID_PAYLOAD" }
+                putString(KEY_TYPE, "search_suggestions")
+                putInt("round", event.round)
+                putInt("index", event.index)
+                putString("html", event.html)
             }
 
             is AgentEvent.AssistantReceived -> {
@@ -886,13 +897,10 @@ internal object AgentRuntimeWire {
                 putString("name", event.name)
                 putString("args_preview", event.argsPreview)
                 event.command?.let { raw ->
-                    val safeCommand = when {
-                        event.name == AgentSubagentToolCatalog.TOOL_NAME ->
-                            SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
-                        event.name in io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog.names ->
-                            io.github.mangi.eta.agent.terminal.files.FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
-                                ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
-                        else -> raw
+                    val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
+                        SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
+                    } else {
+                        raw
                     }
                     putString("command", safeCommand)
                 }
@@ -908,14 +916,11 @@ internal object AgentRuntimeWire {
                 putInt("image_bytes", event.imageBytes)
                 event.success?.let { putBoolean("success", it) }
                 event.command?.let { raw ->
-                    val safeCommand = when {
-                        event.name == AgentSubagentToolCatalog.TOOL_NAME ->
-                            SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
-                                ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
-                        event.name in io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog.names ->
-                            io.github.mangi.eta.agent.terminal.files.FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
-                                ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
-                        else -> raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                    val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
+                        SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
+                            ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                    } else {
+                        raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                     }
                     putString("command", safeCommand)
                 }
@@ -979,6 +984,10 @@ internal object AgentRuntimeWire {
             initialImageBytes = bundle.getInt("initial_image_bytes"),
             toolCount = bundle.getInt("tool_count"),
             terminalTools = bundle.getBoolean("terminal_tools"),
+        )
+
+        "planner_notes_applied" -> AgentEvent.PlannerNotesApplied(
+            chars = bundle.getInt("chars"),
         )
 
         "round_started" -> AgentEvent.RoundStarted(

@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.provider
 
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.TtsProvider
 
 internal data class SpeechVoicePreset(
     val id: String,
@@ -141,6 +142,19 @@ internal object SpeechVoiceCatalog {
         "zh_female_xiaohe_uranus_bigtts" to "multi_female_xiaohe_v3_uranus_bigtts",
     )
     private val doubaoV3ToV2 = doubaoV2ToV3.entries.associate { (v2, v3) -> v3 to v2 }
+
+    fun forProvider(provider: TtsProvider): List<SpeechVoicePreset> = when (provider) {
+        TtsProvider.QWEN -> qwen
+        TtsProvider.DOUBAO -> doubao
+        TtsProvider.GEMINI -> gemini
+        TtsProvider.MINIMAX -> minimax
+        TtsProvider.MIMO -> mimo
+        TtsProvider.DEEPSEEK -> deepseek
+        TtsProvider.OPENAI_COMPATIBLE -> openai
+        TtsProvider.NONE -> emptyList()
+        TtsProvider.ANDROID -> emptyList()
+        TtsProvider.CLONE -> emptyList()
+    }
 
     fun presetsForGroup(group: String): List<SpeechVoicePreset> = when (group) {
         GROUP_QWEN -> qwen

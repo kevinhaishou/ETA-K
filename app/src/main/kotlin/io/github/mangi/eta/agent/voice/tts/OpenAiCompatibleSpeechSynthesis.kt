@@ -13,7 +13,6 @@ import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.provider.SpeechModelCatalog
 import okhttp3.Request
 import org.json.JSONObject
-
 internal suspend fun synthesizeOpenAiCompatible(
     config: OpenAiCompatibleTtsConfig,
     key: String,

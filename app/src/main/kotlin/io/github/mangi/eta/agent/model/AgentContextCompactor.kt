@@ -57,8 +57,8 @@ internal class AgentContextCompactor(
             )
         val protectedUser = history.getOrNull(latestUser)?.takeIf { latestUser < end }
         val foldedSlice = history.take(end)
-        val source = foldedSlice.filterNot { it === protectedUser }
-        val durable = AgentConversationCodec.transcript(source, 0)
+        val source = JSONArray(foldedSlice.filterNot { it === protectedUser })
+        val durable = AgentConversationCodec.transcript(source, 0, sensitiveIds)
         if (durable.isEmpty()) {
             throw failure(
                 "CONTEXT_NOT_COMPACTABLE",
@@ -175,8 +175,7 @@ internal class AgentContextCompactor(
                 )
             }
         }
-
-        if (estimatedContextSize(result) >= estimatedContextSize(messages)) {
+        if (result.toString().length >= messages.toString().length) {
             throw failure(
                 "CONTEXT_NO_REDUCTION",
                 AppStrings.get(R.string.compactor_err_no_reduction, "摘要未能缩小上下文，原始上下文已保留。"),

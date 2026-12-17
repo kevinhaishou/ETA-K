@@ -46,6 +46,10 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.subagent.SubagentStepSnapshot
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiBottomSheet
+import io.github.mangi.eta.ui.components.coui.CouiPanelDefaults
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
@@ -61,8 +65,8 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
@@ -97,7 +101,6 @@ internal fun SubagentActivityRow(
         message.status == ToolActivityStatusUi.Failed ||
             snapshot.status == SubagentActivitySnapshot.STATUS_FAILED
         )
-
     var fullSnapshot by remember(message.id, snapshot.subagentId, snapshot.parentToolCallId) {
         mutableStateOf<SubagentActivitySnapshot?>(null)
     }
@@ -206,7 +209,7 @@ internal fun SubagentActivityRow(
                 )
             }
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = stringResource(R.string.subagent_view_details),
                 modifier = Modifier
                     .padding(start = 6.dp, end = 8.dp)
@@ -216,44 +219,41 @@ internal fun SubagentActivityRow(
         }
     }
 
-    GlassBottomSheet(
-        show = showInspector,
-        backdrop = currentGlassOverlayBackdrop(),
-        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
-        title = taskTitle,
-        onDismissRequest = { showInspector = false },
-    ) { innerPadding ->
-        SubagentInspectorContent(
-            messageId = message.id,
-            snapshot = activeSnapshot,
-            badgeLabel = badgeLabel,
-            running = running,
-            queued = queued,
-            cancelled = cancelled,
-            failed = failed,
-            onStopSubagent = if (canStopSingle) {
-                {
-                    val appContext = context.applicationContext
-                    val runId = activeSnapshot.parentRunId
-                    val toolCallId = activeSnapshot.parentToolCallId
-                    val subagentId = activeSnapshot.subagentId
-                    scope.launch(Dispatchers.IO) {
-                        AgentRuntimeClient(appContext, AndroidAgentLogger).cancelSubagent(
-                            runId = runId,
-                            toolCallId = toolCallId,
-                            subagentId = subagentId,
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-            contentPadding = innerPadding,
-        )
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiBottomSheet(
+                show = showInspector,
+                onDismissRequest = { showInspector = false },
+                title = taskTitle,
+            ) {
+                SubagentInspectorContent(
+                    messageId = message.id,
+                    snapshot = snapshot,
+                    running = running,
+                    cancelled = cancelled,
+                    failed = failed,
+                )
+            }
+        }
+        AppearanceUiStyle.MIUIX -> {
+            GlassBottomSheet(
+                show = showInspector,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = taskTitle,
+                onDismissRequest = { showInspector = false },
+            ) {
+                SubagentInspectorContent(
+                    messageId = message.id,
+                    snapshot = snapshot,
+                    running = running,
+                    cancelled = cancelled,
+                    failed = failed,
+                )
+            }
+        }
     }
 }
 
-@Composable
 private fun localizedSubagentBadge(snapshot: SubagentActivitySnapshot): String {
     val raw = snapshot.subagentType.trim()
     return when {
@@ -315,6 +315,7 @@ private fun SubagentInspectorContent(
     onStopSubagent: (() -> Unit)?,
     contentPadding: PaddingValues,
 ) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
     val density = LocalDensity.current
     val maxSheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.76f
     // 使用稳定 messageId 作 key，避免启动瞬间 subagentId 从空变为 sub_1 时重置展开状态。
@@ -327,12 +328,22 @@ private fun SubagentInspectorContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = maxSheetHeight)
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .navigationBarsPadding()
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .then(
+                if (isCoui) {
+                    Modifier
+                        .heightIn(max = maxSheetHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = CouiPanelDefaults.contentPadding)
+                        .padding(top = 8.dp, bottom = 24.dp)
+                } else {
+                    Modifier
+                        .heightIn(max = maxSheetHeight)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp)
+                },
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 顶部状态与元信息横条：留白克制，只展示关键身份、实时状态与单实例停止按钮
         Row(
@@ -349,7 +360,7 @@ private fun SubagentInspectorContent(
                         when {
                             running -> MiuixTheme.colorScheme.primary
                             failed -> StatusError
-                            cancelled -> MiuixTheme.colorScheme.onSurfaceVariantActions
+                            cancelled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)
                             else -> StatusSuccess
                         },
                     ),
@@ -414,7 +425,7 @@ private fun SubagentInspectorContent(
                             if (snapshot.resumed) R.string.subagent_prompt_resumed_label else R.string.subagent_prompt_label,
                         ),
                         style = MiuixTheme.textStyles.footnote2,
-                        color = subtleSummaryColor,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
                         modifier = Modifier.weight(1f),
                     )
                     ExpandChevron(
@@ -439,7 +450,7 @@ private fun SubagentInspectorContent(
                     Text(
                         text = stringResource(R.string.subagent_omitted_steps, snapshot.omittedSteps),
                         style = MiuixTheme.textStyles.footnote2,
-                        color = subtleSummaryColor,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
@@ -484,8 +495,8 @@ private fun SubagentInspectorContent(
                                 stringResource(R.string.subagent_status_running)
                             }
                             ShimmerText(
-                                text = snapshot.currentAction.ifBlank { fallbackStatus },
-                                active = !queued,
+                                text = snapshot.currentAction.ifBlank { stringResource(R.string.subagent_status_running) },
+                                active = true,
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
@@ -535,7 +546,7 @@ private fun SubagentInspectorContent(
                         if (running) R.string.subagent_output_streaming_label else R.string.subagent_output_summary_label,
                     ),
                     style = MiuixTheme.textStyles.footnote2,
-                    color = subtleSummaryColor,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
                 )
                 Box(
                     modifier = Modifier
@@ -577,7 +588,7 @@ private fun SubagentInspectorContent(
                 Text(
                     text = usageParts.joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
-                    color = subtleSummaryColor,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.65f),
                 )
             }
         }

@@ -1,5 +1,24 @@
 package io.github.mangi.eta.ui.components.chat
+import androidx.compose.runtime.setValue
+import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.LocalRoleplayChat
+import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.components.color
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.label
 
+import io.github.mangi.eta.customization.LocalChatBackgroundActive
+import io.github.mangi.eta.customization.LocalSidebarAlpha
+import io.github.mangi.eta.ui.components.coui.CouiMenu
+import io.github.mangi.eta.ui.components.coui.CouiMenuItem
+import io.github.mangi.eta.ui.components.coui.couiButtonFeedback
+import io.github.mangi.eta.ui.components.coui.couiMenuAnchor
+import io.github.mangi.eta.ui.components.coui.rememberCouiMenuAnchor
+import io.github.mangi.eta.ui.screens.voice.SpeechDictationButton
+import io.github.mangi.eta.ui.screens.voice.SpeechInputFeedback
+import io.github.mangi.eta.ui.screens.voice.rememberSpeechInput
+import androidx.compose.ui.text.TextRange
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -48,6 +67,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,9 +93,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -83,11 +103,19 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.app.QuoteDraft
+import io.github.mangi.eta.ui.app.QuotedMessage
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop as CouiLayerBackdrop
+import io.github.suqi8.coui.kmp.blur.ViewBlurDefaults
+import io.github.suqi8.coui.kmp.blur.couiViewBlur
+import io.github.suqi8.coui.kmp.squircle.SquircleShape as CouiShape
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
@@ -100,6 +128,7 @@ import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -115,19 +144,11 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
-import io.github.mangi.eta.ui.components.LocalRoleplayChat
-import io.github.mangi.eta.ui.components.StatusError
-import io.github.mangi.eta.ui.components.TopLayer
-import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.label
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
-private val StopIconSize = 13.dp
+private val StopIconSize = 10.dp
 
 /**
  * Agent 输入器始终保持同一空间结构，聚焦、输入和执行过程只改变状态，不搬动操作入口。
@@ -167,11 +188,12 @@ internal fun AgentChatInputBar(
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
     glassBackdrop: Backdrop? = null,
-    placeholderOverride: String? = null,
+    couiBackdrop: CouiLayerBackdrop? = null,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
+    val quoted = QuoteDraft.current
     val focusRequester = remember { FocusRequester() }
     val textFieldState = rememberTextFieldState(initialText = input)
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
@@ -192,8 +214,10 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
-            onSubmit(toSubmit)
-        },
+            val merged = QuoteDraft.current?.compose(toSubmit) ?: toSubmit
+            QuoteDraft.clear()
+            onSubmit(merged)
+            },
         onResult = { recognized ->
             textFieldState.edit {
                 val range = selection
@@ -202,11 +226,11 @@ internal fun AgentChatInputBar(
             }
         },
     )
-    val dictationState by dictation.state.collectAsStateWithLifecycle()
+    val dictationState by dictation.state.collectAsState()
     var holdCancelling by remember { mutableStateOf(false) }
     val isHoldingSpeech =
         dictationState.active && dictationState.holdToTalk &&
-            dictationState.phase != io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase.RECOGNIZING
+            dictationState.phase != io.github.mangi.eta.agent.voice.EtaSpeechPhase.RECOGNIZING
     LaunchedEffect(isHoldingSpeech) {
         if (!isHoldingSpeech) holdCancelling = false
     }
@@ -215,8 +239,8 @@ internal fun AgentChatInputBar(
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
     val canSend = textFieldState.text.isNotBlank() ||
         pendingImages.isNotEmpty() ||
-        pendingFileReferences.isNotEmpty()
-
+        pendingFileReferences.isNotEmpty() ||
+        QuoteDraft.current != null
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
         // 的消息流、滚动和 Markdown 一起带入重组。
@@ -237,6 +261,27 @@ internal fun AgentChatInputBar(
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+
+        // 引用条：长按消息选「引用」后显示在被引用内容上方，可一键取消。
+        AnimatedVisibility(
+            visible = quoted != null,
+            enter = fadeIn(tween(140)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+        ) {
+            quoted?.let { quotedMessage ->
+                QuoteStrip(
+                    quoted = quotedMessage,
+                    onRemove = { QuoteDraft.clear() },
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
             enter = fadeIn(tween(160)) + expandVertically(
@@ -325,13 +370,25 @@ internal fun AgentChatInputBar(
             )
         }
 
+        val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
+        val couiDark = CouiTheme.isDark
+        val couiColors = CouiTheme.colorScheme
+        val couiInputShape = remember { CouiShape(24.dp, 2.3f) }
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-        val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
-            Color(0xFFF5F6F8)
+        // ETA-K 定制：壁纸模式下输入胶囊半透明，让全局背景透出并保留可读性。
+        val inputAlpha = if (LocalChatBackgroundActive.current) {
+            LocalSidebarAlpha.current.coerceIn(0.55f, 0.92f)
+        } else 1f
+        val miuixInputBg = (if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
+        Color(0xFFF5F6F8)
         } else {
             MiuixTheme.colorScheme.surfaceContainer
+        }).copy(alpha = inputAlpha)
+        val defaultInputBorderColor = if (isCoui) {
+            couiColors.divider
+        } else {
+            MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
         }
-        val defaultInputBorderColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
         val inputBorderColor by animateColorAsState(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
@@ -346,7 +403,7 @@ internal fun AgentChatInputBar(
             animationSpec = tween(durationMillis = 160),
             label = "input_container_border_width",
         )
-        val inputShape = remember { GlassShape(24.dp) }
+        val miuixInputShape = remember { GlassShape(24.dp) }
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
         Box(
             modifier = Modifier
@@ -382,11 +439,72 @@ internal fun AgentChatInputBar(
                             ),
                     )
                     .then(
-                        if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
-                            Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
+                        if (isCoui) {
+                            Modifier
+                                .dropShadow(
+                                    shape = couiInputShape,
+                                    shadow = Shadow(
+                                        radius = 16.dp,
+                                        color = Color.Black,
+                                        alpha = if (couiDark) 0.22f else 0.045f,
+                                    ),
+                                )
+                                .clip(couiInputShape)
+                                .then(
+                                    if (LocalChatBackgroundActive.current) {
+                                        Modifier.background(
+                                            couiColors.surface.copy(
+                                                alpha = LocalSidebarAlpha.current.coerceIn(0.55f, 0.92f),
+                                            ),
+                                            couiInputShape,
+                                        )
+                                    } else if (couiBackdrop != null) {
+                                        Modifier.couiViewBlur(
+                                            backdrop = couiBackdrop,
+                                            style = ViewBlurDefaults.frameworkBottomBar(couiDark),
+                                            shape = couiInputShape,
+                                        )
+                                    } else {
+                                        Modifier.background(couiColors.surface, couiInputShape)
+                                    },
+                                )
+                                .border(
+                                    width = inputBorderWidth,
+                                    color = inputBorderColor,
+                                    shape = couiInputShape,
+                                )
                         } else {
                             Modifier
-                        },
+                                .glassPanel(
+                                    backdrop = glassBackdrop,
+                                    shape = miuixInputShape,
+                                    style = GlassDefaults.style(isDark),
+                                    material = GlassMaterials.puredThinGlass(isDark),
+                                    stroke = GlassEdgeStrokes.forTheme(
+                                        isDark = isDark,
+                                        light = GlassEdgeStrokes.SmallLight,
+                                        dark = GlassEdgeStrokes.SmallDark,
+                                    ),
+                                    shadow = GlassShadows.Regular,
+                                    shading = false,
+                                    fallback = Modifier
+                                        .squircleSurface(
+                                            color = miuixInputBg,
+                                            cornerRadius = 24.dp,
+                                        )
+                                        .squircleBorder(
+                                            width = inputBorderWidth,
+                                            color = inputBorderColor,
+                                            cornerRadius = 24.dp,
+                                        ),
+                                )
+                                .then(
+                                    if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
+                                        Modifier.border(inputBorderWidth, inputBorderColor, miuixInputShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )                        },
                     )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
@@ -456,7 +574,7 @@ internal fun AgentChatInputBar(
                                 minHeight = ChatInputActionSize,
                             ) {
                                 Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                                    imageVector = if (isCoui) Icons.Rounded.Close else MiuixIcons.Symbol.Close1,
                                     contentDescription = stringResource(R.string.ui_cancel_edit_c698df),
                                     modifier = Modifier.size(ChatInputActionIconSize),
                                     tint = MiuixTheme.colorScheme.onSurface,
@@ -512,12 +630,15 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
-                                val submittedText = textFieldState.text.toString()
+                                val merged = QuoteDraft.current?.compose(
+                                    textFieldState.text.toString(),
+                                ) ?: textFieldState.text.toString()
                                 textFieldState.clearText()
+                                QuoteDraft.clear()
                                 if (interrupt) {
-                                    onInterruptAndSubmit(submittedText)
+                                    onInterruptAndSubmit(merged)
                                 } else {
-                                    onSubmit(submittedText)
+                                    onSubmit(merged)
                                 }
                             }
                         }
@@ -646,6 +767,7 @@ private fun ThinkingEffortChip(
     onEffortChange: (ReasoningEffort) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
     var showPopup by remember { mutableStateOf(false) }
     var chipTopPx by remember { mutableFloatStateOf(0f) }
     var chipBottomPx by remember { mutableFloatStateOf(0f) }
@@ -659,6 +781,7 @@ private fun ThinkingEffortChip(
             null
         }
     }
+    val anchor = rememberCouiMenuAnchor()
     val popupAnchor = rememberGlassPopupAnchor()
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(interactive) {
@@ -703,7 +826,7 @@ private fun ThinkingEffortChip(
     }
     val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.displayName)
     val interactionSource = remember { MutableInteractionSource() }
-    val useTransformPopup = binaryToggleTarget == null
+    val useTransformPopup = !isCoui && binaryToggleTarget == null
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = chipTopPx,
@@ -749,14 +872,20 @@ private fun ThinkingEffortChip(
                                 chipBottomPx = bounds.bottom
                             }
                     } else {
-                        Modifier
+                        Modifier.couiMenuAnchor(anchor)
                     },
                 )
                 .heightIn(min = 30.dp)
                 .clip(CircleShape)
                 .background(bgColor, CircleShape)
                 .border(0.5.dp, borderColor, CircleShape)
-                .glassPress(interactionSource, enabled = interactive)
+                .then(
+                    if (isCoui) {
+                        Modifier.couiButtonFeedback(isDark, interactionSource, enabled = interactive)
+                    } else {
+                        Modifier.glassPress(interactionSource, enabled = interactive)
+                    },
+                )
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -766,6 +895,8 @@ private fun ThinkingEffortChip(
                         if (binaryToggleTarget != null) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onEffortChange(binaryToggleTarget)
+                        } else if (isCoui) {
+                            anchor.open { showPopup = true }
                         } else {
                             showPopup = true
                         }
@@ -776,42 +907,63 @@ private fun ThinkingEffortChip(
                 }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
-            chipContent()
+            Box(
+                modifier = if (useTransformPopup) {
+                    Modifier.glassPopupAnchorContent(popupAnchor)
+                } else {
+                    Modifier
+                },
+            ) {
+                chipContent()
+            }
         }
         if (binaryToggleTarget == null) {
-            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-            TopLayer {
-                GlassTransformPopup(
-                    show = showPopup && interactive,
-                    onDismissRequest = { showPopup = false },
-                    anchor = popupAnchor,
-                    backdrop = overlayBackdrop,
-                    gap = popupLayout.gap,
-                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                    onMeasured = { measuredPopupHeightPx = it.height },
-                    anchorContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .heightIn(min = 30.dp)
-                                .clip(CircleShape)
-                                .background(bgColor, CircleShape)
-                                .border(0.5.dp, borderColor, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            chipContent()
+            when (LocalUiStyle.current) {
+                AppearanceUiStyle.COUI -> {
+                    val menuItems = remember(options, effort) {
+                        options.map { option ->
+                            CouiMenuItem(
+                                value = option,
+                                text = option.displayName,
+                                selected = option == effort,
+                            )
                         }
-                    },
-                ) {
-                    options.forEach { option ->
-                        GlassPopupItem(
-                            text = option.displayName,
-                            selected = option == effort,
-                            onClick = {
-                                showPopup = false
-                                onEffortChange(option)
-                            },
-                        )
+                    }
+                    CouiMenu(
+                        expanded = showPopup && interactive,
+                        onDismissRequest = { showPopup = false },
+                        items = menuItems,
+                        onItemClick = { item ->
+                            showPopup = false
+                            onEffortChange(item.value)
+                        },
+                        anchor = anchor,
+                    )
+                }
+                AppearanceUiStyle.MIUIX -> {
+                    val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+                    EtaTopLayer {
+                        GlassTransformPopup(
+                            show = showPopup && interactive,
+                            onDismissRequest = { showPopup = false },
+                            anchor = popupAnchor,
+                            backdrop = overlayBackdrop,
+                            gap = popupLayout.gap,
+                            sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                            onMeasured = { measuredPopupHeightPx = it.height },
+                            anchorContent = chipContent,
+                        ) {
+                            options.forEach { option ->
+                                GlassPopupItem(
+                                    text = option.displayName,
+                                    selected = option == effort,
+                                    onClick = {
+                                        showPopup = false
+                                        onEffortChange(option)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -924,3 +1076,69 @@ private fun PendingImageStrip(
 }
 
 private const val PendingImagesGroupKey = "pending_images_strip"
+
+/**
+ * 引用条：显示当前待发送引用的一条消息摘要，带取消按钮。
+ *
+ * 只影响输入上下文，不写入历史；点发送时由 [io.github.mangi.eta.ui.app.QuoteDraft.compose]
+ * 拼成 `> 引用「作者」：…` 的引用块放在正文前面。
+ */
+@Composable
+private fun QuoteStrip(
+    quoted: QuotedMessage,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
+    val shape = RoundedCornerShape(12.dp)
+    val container = if (isCoui) {
+        CouiTheme.colorScheme.container12
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(container, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = ChatActionIcons.Quote,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MiuixTheme.colorScheme.primary,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = quoted.author,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+            Text(
+                text = quoted.snippet,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ChatActionIcons.Trash,
+                contentDescription = stringResource(R.string.chat_quote_remove),
+                modifier = Modifier.size(15.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}

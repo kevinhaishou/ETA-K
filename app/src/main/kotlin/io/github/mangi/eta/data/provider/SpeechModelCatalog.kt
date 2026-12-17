@@ -420,6 +420,11 @@ internal object SpeechModelCatalog {
             supportsModelSelection = true,
             supportsOpenAiLanguage = true,
         )
+        // 本机识别（系统服务 / ONNX / GGUF-Vosk）不走远端接口，模型不可选。
+        AsrProvider.SYSTEM, AsrProvider.OFFLINE, AsrProvider.LOCAL -> AsrCapabilities(
+            streaming = false,
+            supportsModelSelection = false,
+        )
     }
 
     fun normalizeGeminiModelId(value: String): String {
@@ -462,6 +467,8 @@ internal object SpeechModelCatalog {
                 val id = settings.openaiAsr.model.trim()
                 ResolvedAsrModel(settings.asr, presets.firstOrNull { it.id == id }, id, null, capabilities)
             }
+            AsrProvider.SYSTEM, AsrProvider.OFFLINE, AsrProvider.LOCAL ->
+                ResolvedAsrModel(settings.asr, null, "", null, capabilities)
         }
     }
 
@@ -608,6 +615,16 @@ internal object SpeechModelCatalog {
                     ),
                 )
             }
+            // 本机播报引擎不使用远端模型预设。
+            TtsProvider.ANDROID, TtsProvider.CLONE -> ResolvedTtsModel(
+                provider = settings.tts,
+                preset = null,
+                modelId = "",
+                streamModelId = null,
+                subModelId = null,
+                voiceGroup = "",
+                capabilities = TtsCapabilities(supportsModelSelection = false, supportsSessionStream = false),
+            )
         }
     }
 
@@ -630,6 +647,8 @@ internal object SpeechModelCatalog {
             AsrProvider.MIMO -> settings.copy(mimoAsr = settings.mimoAsr.copy(model = trimmed))
             AsrProvider.DEEPSEEK -> settings
             AsrProvider.OPENAI_COMPATIBLE -> settings.copy(openaiAsr = settings.openaiAsr.copy(model = trimmed))
+            // 本机识别模型由各自的运行时目录管理，不写入 SpeechSettings。
+            AsrProvider.SYSTEM, AsrProvider.OFFLINE, AsrProvider.LOCAL -> settings
         }
     }
 
@@ -647,6 +666,7 @@ internal object SpeechModelCatalog {
         val trimmed = modelId.trim()
         val updated = when (settings.tts) {
             TtsProvider.NONE, TtsProvider.DEEPSEEK -> settings
+            TtsProvider.ANDROID, TtsProvider.CLONE -> settings
             TtsProvider.QWEN -> settings.copy(
                 qwenTts = settings.qwenTts.copy(
                     model = trimmed,
@@ -684,6 +704,8 @@ internal object SpeechModelCatalog {
         TtsProvider.MIMO -> settings.mimoTts.voice
         TtsProvider.DEEPSEEK -> settings.deepseekTts.voice
         TtsProvider.OPENAI_COMPATIBLE -> settings.openaiTts.voice
+        // 系统 TTS 与克隆音色由本机引擎管理，没有远端 voice 字段。
+        TtsProvider.ANDROID, TtsProvider.CLONE -> ""
     }
 
     fun withVoice(settings: SpeechSettings, provider: TtsProvider, voice: String): SpeechSettings = when (provider) {
@@ -695,6 +717,7 @@ internal object SpeechModelCatalog {
         TtsProvider.MIMO -> settings.copy(mimoTts = settings.mimoTts.copy(voice = voice))
         TtsProvider.DEEPSEEK -> settings.copy(deepseekTts = settings.deepseekTts.copy(voice = voice))
         TtsProvider.OPENAI_COMPATIBLE -> settings.copy(openaiTts = settings.openaiTts.copy(voice = voice))
+        TtsProvider.ANDROID, TtsProvider.CLONE -> settings
     }
 
     private fun inferDoubaoVoiceGroup(resourceId: String): String = when {

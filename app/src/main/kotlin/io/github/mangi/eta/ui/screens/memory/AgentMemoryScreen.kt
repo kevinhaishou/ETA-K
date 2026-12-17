@@ -28,6 +28,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.AgentMemoryReadResult
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +55,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.MiuixScaffold
+import io.github.mangi.eta.ui.components.MiuixTopBarActionButton
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
+import io.github.mangi.eta.ui.components.coui.CouiNoticeDialog
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiScaffold
+import io.github.mangi.eta.ui.components.coui.CouiSwitchPreference
+import io.github.mangi.eta.ui.components.coui.CouiTopAppBarIconButton
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -57,6 +79,8 @@ import io.github.mangi.eta.ui.markdown.LazyStaticMarkdown
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
+import io.github.suqi8.coui.kmp.basic.HorizontalDivider as CouiDivider
+import io.github.suqi8.coui.kmp.utils.COUIOverscrollEffect
 import java.text.NumberFormat
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -64,13 +88,14 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -104,93 +129,278 @@ internal fun AgentMemoryScreen(
     val imeVisible = WindowInsets.isImeVisible
     val canClear = !state.isLoading && !state.isSaving && state.draft.isNotEmpty()
 
-    PageScaffold(
-        title = stringResource(R.string.ui_memory_b55ff5),
-        onBack = { onAction(AgentMemoryAction.NavigateBack) },
-        actions = {
-            TopBarActionButton(
-                icon = MiuixIcons.Symbol.Delete,
-                contentDescription = stringResource(R.string.ui_clear_all_memory_a43bd3),
-                enabled = canClear,
-                onClick = { showClearDialog = true },
-            )
-        },
-        overlay = {
-            val overlayBackdrop = currentGlassOverlayBackdrop()
-            GlassDialog(
-                show = showClearDialog,
-                backdrop = overlayBackdrop,
-                title = stringResource(R.string.ui_clear_all_memory_a43bd3),
-                summary = stringResource(R.string.ui_the_entire_contents_of_memory_md_will_be_deleted_and_83a8ac),
-                onDismissRequest = { showClearDialog = false },
-            ) {
-                DialogActions(
-                    confirmText = stringResource(R.string.memory_clear),
-                    destructive = true,
-                    confirmEnabled = !state.isSaving,
-                    onCancel = { showClearDialog = false },
-                    onConfirm = {
-                        showClearDialog = false
-                        onAction(AgentMemoryAction.Clear)
-                    },
-                )
-            }
-
-            val activeNotice = state.notice ?: retainedNotice
-            GlassDialog(
-                show = state.notice != null,
-                backdrop = overlayBackdrop,
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiScaffold(
                 title = stringResource(R.string.ui_memory_b55ff5),
-                summary = activeNotice,
-                onDismissRequest = { onAction(AgentMemoryAction.DismissNotice) },
-                onDismissFinished = { if (state.notice == null) retainedNotice = null },
-            ) {
-                GlassDialogButton(
-                    onClick = { onAction(AgentMemoryAction.DismissNotice) },
-                    role = GlassDialogButtonRole.Normal,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.ui_knew_cb63c6),
-                        style = MiuixTheme.textStyles.button,
+                onBack = { onAction(AgentMemoryAction.NavigateBack) },
+                compactTitle = true,
+                actions = {
+                    CouiTopAppBarIconButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.ui_clear_all_memory_a43bd3),
+                        enabled = canClear,
+                        onClick = { showClearDialog = true },
                     )
+                },
+                overlay = {
+                    CouiConfirmDialog(
+                        visible = showClearDialog,
+                        title = stringResource(R.string.ui_clear_all_memory_a43bd3),
+                        message = stringResource(R.string.ui_the_entire_contents_of_memory_md_will_be_deleted_and_83a8ac),
+                        confirmText = stringResource(R.string.memory_clear),
+                        confirmEnabled = !state.isSaving,
+                        destructive = true,
+                        onConfirm = {
+                            showClearDialog = false
+                            onAction(AgentMemoryAction.Clear)
+                        },
+                        onDismissRequest = { showClearDialog = false },
+                    )
+
+                    val activeNotice = state.notice ?: retainedNotice
+                    CouiNoticeDialog(
+                        visible = state.notice != null,
+                        title = stringResource(R.string.ui_memory_b55ff5),
+                        message = activeNotice,
+                        confirmText = stringResource(R.string.ui_knew_cb63c6),
+                        onDismissRequest = { onAction(AgentMemoryAction.DismissNotice) },
+                        onDismissFinished = { if (state.notice == null) retainedNotice = null },
+                    )
+                },
+            ) { contentPadding, _, nestedScrollConnection, sidePadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalCutoutPadding()
+                        .padding(top = contentPadding.calculateTopPadding())
+                        .padding(horizontal = sidePadding)
+                        .then(if (nestedScrollConnection != null) Modifier.nestedScroll(nestedScrollConnection) else Modifier)
+                        .imePadding()
+                        .navigationBarsPadding(),
+                ) {
+                    AnimatedVisibility(
+                        visible = !imeVisible,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        MemorySettingsGroup(state = state, onAction = onAction)
+                    }
+                    MemoryRecallTester()
+                    MemoryDocumentCard(
+                        state = state,
+                        mode = currentMode,
+                        onModeChange = { mode = it },
+                        onDraftChange = { onAction(AgentMemoryAction.DraftChanged(it)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = CouiPageDefaults.groupSpacing)
+                            .padding(horizontal = CouiPageDefaults.horizontalMargin),
+                    )
+                    MemorySaveBar(
+                        state = state,
+                        onDiscard = { onAction(AgentMemoryAction.DraftChanged(state.savedContent)) },
+                        onSave = { onAction(AgentMemoryAction.Save) },
+                    )
+                    Spacer(Modifier.height(12.dp))
                 }
             }
-        },
-    ) { paddingValues, scrollBehavior, sidePadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .horizontalCutoutPadding()
-                .padding(top = paddingValues.calculateTopPadding())
-                .padding(horizontal = sidePadding)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .imePadding()
-                .navigationBarsPadding(),
-        ) {
-            AnimatedVisibility(
-                visible = !imeVisible,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                MemorySettingsGroup(state = state, onAction = onAction)
-            }
-            MemoryDocumentCard(
-                state = state,
-                mode = currentMode,
-                onModeChange = { mode = it },
-                onDraftChange = { onAction(AgentMemoryAction.DraftChanged(it)) },
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-            )
-            MemorySaveBar(
-                state = state,
-                onDiscard = { onAction(AgentMemoryAction.DraftChanged(state.savedContent)) },
-                onSave = { onAction(AgentMemoryAction.Save) },
-            )
-            Spacer(Modifier.height(12.dp))
         }
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffold(
+                title = stringResource(R.string.ui_memory_b55ff5),
+                onBack = { onAction(AgentMemoryAction.NavigateBack) },
+                actions = {
+                    MiuixTopBarActionButton(
+                        icon = MiuixIcons.Symbol.Delete,
+                        contentDescription = stringResource(R.string.ui_clear_all_memory_a43bd3),
+                        enabled = canClear,
+                        onClick = { showClearDialog = true },
+                    )
+                },
+                overlay = {
+                    val overlayBackdrop = currentGlassOverlayBackdrop()
+                    GlassDialog(
+                        show = showClearDialog,
+                        backdrop = overlayBackdrop,
+                        title = stringResource(R.string.ui_clear_all_memory_a43bd3),
+                        summary = stringResource(R.string.ui_the_entire_contents_of_memory_md_will_be_deleted_and_83a8ac),
+                        onDismissRequest = { showClearDialog = false },
+                    ) {
+                        DialogActions(
+                            confirmText = stringResource(R.string.memory_clear),
+                            destructive = true,
+                            confirmEnabled = !state.isSaving,
+                            onCancel = { showClearDialog = false },
+                            onConfirm = {
+                                showClearDialog = false
+                                onAction(AgentMemoryAction.Clear)
+                            },
+                        )
+                    }
+
+                    val activeNotice = state.notice ?: retainedNotice
+                    GlassDialog(
+                        show = state.notice != null,
+                        backdrop = overlayBackdrop,
+                        title = stringResource(R.string.ui_memory_b55ff5),
+                        summary = activeNotice,
+                        onDismissRequest = { onAction(AgentMemoryAction.DismissNotice) },
+                        onDismissFinished = { if (state.notice == null) retainedNotice = null },
+                    ) {
+                        GlassDialogButton(
+                            onClick = { onAction(AgentMemoryAction.DismissNotice) },
+                            role = GlassDialogButtonRole.Normal,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ui_knew_cb63c6),
+                                style = MiuixTheme.textStyles.button,
+                            )
+                        }
+                    }
+                },
+            ) { paddingValues, scrollBehavior, sidePadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalCutoutPadding()
+                        .padding(top = paddingValues.calculateTopPadding())
+                        .padding(horizontal = sidePadding)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection)
+                        .imePadding()
+                        .navigationBarsPadding(),
+                ) {
+                    AnimatedVisibility(
+                        visible = !imeVisible,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        MemorySettingsGroup(state = state, onAction = onAction)
+                    }
+                    MemoryRecallTester()
+                    MemoryDocumentCard(
+                        state = state,
+                        mode = currentMode,
+                        onModeChange = { mode = it },
+                        onDraftChange = { onAction(AgentMemoryAction.DraftChanged(it)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                    )
+                    MemorySaveBar(
+                        state = state,
+                        onDiscard = { onAction(AgentMemoryAction.DraftChanged(state.savedContent)) },
+                        onSave = { onAction(AgentMemoryAction.Save) },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 召回测试：输入关键词，直接调用与 memory_get 相同的检索（打分 + 过期标注），
+ * 让用户直观看到「这条查询能召回哪些记忆、新旧程度如何」，发现记错/记旧。
+ */
+@Composable
+private fun MemoryRecallTester(modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<AgentMemoryReadResult?>(null) }
+
+    fun run() {
+        val q = query.trim()
+        if (q.isEmpty() || running) return
+        running = true
+        scope.launch(Dispatchers.IO) {
+            val r = runCatching { AgentMemoryRepository.read(query = q, maxChars = 4_000) }
+                .getOrNull()
+            withContext(Dispatchers.Main) {
+                result = r
+                running = false
+            }
+        }
+    }
+
+    val content: @Composable () -> Unit = {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "召回测试",
+                    style = MiuixTheme.textStyles.title2,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                TextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "关键词",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = when {
+                        running -> "检索中…"
+                        result == null -> "与 memory_get 相同的打分检索；过期条目会带 ⚠️ 标注"
+                        else -> "命中 ${result!!.matchedLines} 行" +
+                            (result!!.startLine?.let { "，从第 $it 行起" } ?: "")
+                    },
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                if (result != null && result!!.content.isNotBlank()) {
+                    Text(
+                        text = result!!.content,
+                        style = MiuixTheme.textStyles.body2.copy(
+                            fontFamily = io.github.mangi.eta.ui.components.EtaMonospace,
+                            fontSize = 12.sp,
+                        ),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                            .padding(10.dp),
+                    )
+                }
+                Text(
+                    text = if (running) "检索中…" else "测试",
+                    style = MiuixTheme.textStyles.body1,
+                    // 明确用白色：该主题的 onPrimary 在蓝底上偏暗，对比度不够。
+                    color = if (query.isNotBlank() && !running) {
+                        androidx.compose.ui.graphics.Color.White
+                    } else {
+                        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.55f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            MiuixTheme.colorScheme.primary.copy(
+                                alpha = if (query.isNotBlank() && !running) 1f else 0.5f,
+                            ),
+                        )
+                        .clickable(enabled = query.isNotBlank() && !running) { run() }
+                        .padding(vertical = 10.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // COUI 用 Group：与上方「启用记忆」分组同源，自动跟随壁纸玻璃效果；
+        // MIUIX 用 Card。用 miuix Card 在 COUI 皮肤下会是一块不透明深色。
+        when (LocalUiStyle.current) {
+            AppearanceUiStyle.COUI -> CouiPreferenceGroup { item { content() } }
+        // 注：content 是自定义 Column，非 preference item；CouiPreferenceGroup 的 item 可包任意 Composable
+            AppearanceUiStyle.MIUIX -> Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
+            ) { content() }
+            }
     }
 }
 
@@ -199,23 +409,47 @@ private fun MemorySettingsGroup(
     state: AgentMemoryUiState,
     onAction: (AgentMemoryAction) -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
-    ) {
-        SwitchPreference(
-            title = stringResource(R.string.ui_enable_memory_4b69b7),
-            summary = stringResource(R.string.ui_after_closing_no_memory_will_be_injected_and_the_mod_db3d23),
-            checked = state.enabled,
-            enabled = !state.isLoading,
-            onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
-        )
-        BasicComponent(
-            title = stringResource(R.string.ui_core_memory_injection_budget_48b5d5),
-            summary = stringResource(R.string.memory_budget_summary, formatNumber(state.coreBudgetChars)),
-        )
-    }
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiPreferenceGroup {
+                item {
+                    CouiSwitchPreference(
+                        title = stringResource(R.string.ui_enable_memory_4b69b7),
+                        summary = stringResource(R.string.ui_after_closing_no_memory_will_be_injected_and_the_mod_db3d23),
+                        checked = state.enabled,
+                        enabled = !state.isLoading,
+                        onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
+                    )
+                }
+                item {
+                    CouiPreference(
+                        title = stringResource(R.string.ui_core_memory_injection_budget_48b5d5),
+                        summary = stringResource(R.string.memory_budget_summary, formatNumber(state.coreBudgetChars)),
+                        showChevron = false,
+                    )
+                }
+            }
+        }
+        AppearanceUiStyle.MIUIX -> {
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
+            ) {
+                SwitchPreference(
+                    title = stringResource(R.string.ui_enable_memory_4b69b7),
+                    summary = stringResource(R.string.ui_after_closing_no_memory_will_be_injected_and_the_mod_db3d23),
+                    checked = state.enabled,
+                    enabled = !state.isLoading,
+                    onCheckedChange = { onAction(AgentMemoryAction.ToggleEnabled(it)) },
+                )
+                BasicComponent(
+                    title = stringResource(R.string.ui_core_memory_injection_budget_48b5d5),
+                    summary = stringResource(R.string.memory_budget_summary, formatNumber(state.coreBudgetChars)),
+                )
+            }
+        }
+        }
 }
 
 @Composable
@@ -226,6 +460,7 @@ private fun MemoryDocumentCard(
     onDraftChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
     val colors = MiuixTheme.colorScheme
     val overLimit = state.draftBytes > state.maxBytes
     Card(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -262,12 +497,16 @@ private fun MemoryDocumentCard(
             }
             MemoryModeSwitch(mode = mode, enabled = !state.isLoading, onModeChange = onModeChange)
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(colors.dividerLine),
-        )
+        if (isCoui) {
+            CouiDivider()
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(colors.dividerLine),
+            )
+        }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -316,6 +555,11 @@ private fun MemoryPreview(content: String, onStartEditing: () -> Unit) {
             )
         }
         return
+    }
+    val overscroll = if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        remember { COUIOverscrollEffect() }
+    } else {
+        null
     }
     LazyStaticMarkdown(
         content = content,

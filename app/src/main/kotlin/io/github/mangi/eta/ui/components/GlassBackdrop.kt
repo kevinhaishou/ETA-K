@@ -2,24 +2,35 @@ package io.github.mangi.eta.ui.components
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -29,11 +40,47 @@ internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    return rememberLayerBackdrop(backgroundColor = containerColor)
+    return rememberLayerBackdrop {
+        drawRect(containerColor)
+        drawContent()
+    }
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
     if (backdrop == null) this else layerBackdrop(backdrop)
+
+/**
+ * 组合壁纸层与前景滚动层为单一 [LayerBackdrop]：专供聊天输入栏与悬浮按钮使用。
+ *
+ * 背景：输入栏是消息列表的后绘制兄弟节点，它采样的 backdrop 只能拿到挂载节点自身的
+ * 绘制内容，因此直接复用页面级 backdrop 时看不到从它下方滚过的消息卡片，玻璃只剩
+ * 壁纸底色。这里把消息列表层录进独立 backdrop，让输入栏折射随内容滚动的卡片影像。
+ *
+ * [baseBackdrop] 一般传 null：玻璃半透明，壁纸从下层自然透出；若传入自带不透明底色的
+ * backdrop（如 rememberGlassBackdrop 的默认结果），底色会被二次模糊导致玻璃明显发糊。
+ *
+ * 只在运行时着色器可用时启用；不支持时返回 null，调用方退回原有页面级 backdrop。
+ */
+@Composable
+internal fun rememberCompositeGlassBackdrop(
+    baseBackdrop: Backdrop?,
+    fallbackColor: Color = MiuixTheme.colorScheme.surface,
+): Pair<LayerBackdrop?, Modifier> {
+    if (!isRuntimeShaderSupported()) return null to Modifier
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val backdrop = rememberLayerBackdrop {
+        if (baseBackdrop != null) {
+            val attached = coordinates?.takeIf { it.isAttached }
+            with(baseBackdrop) { drawBackdrop(this@rememberLayerBackdrop, attached) }
+        } else if (fallbackColor.alpha > 0f) {
+            drawRect(fallbackColor)
+        }
+        drawContent()
+    }
+    return backdrop to Modifier
+        .onGloballyPositioned { coordinates = it }
+        .layerBackdrop(backdrop)
+}
 
 /**
  * 按需录制根场景的 Backdrop 代理：仅当弹窗、底部抽屉或气泡菜单实际采样时才将根容器
@@ -42,8 +89,7 @@ internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
 @Stable
 internal class DemandSceneBackdrop(
     private val delegate: LayerBackdrop,
-    @Volatile
-    var fallbackColor: Color = Color.Transparent,
+    private val fallbackColor: Color = Color.Transparent,
 ) : Backdrop {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -108,13 +154,46 @@ internal fun currentGlassOverlayBackdrop(): Backdrop? =
     LocalGlassSceneBackdrop.current ?: LocalGlassPageBackdrop.current
 
 /**
- * 玻璃弹窗 / 底部抽屉内输入框与嵌套容器的通透底色：直接复用 `GlassTextFieldDefaults`
- * 的背景色，自动对齐浅/深色与动态取色下的对比度。
+ * 玻璃顶栏内的动作按钮：统一 28.dp Glass 图标尺寸，并在禁用态阻断点击与补齐无障碍语义。
  */
 @Composable
-internal fun glassOverlayFieldBackgroundColor(): Color =
-    GlassTextFieldDefaults.textFieldColors().backgroundColor
+internal fun MiuixTopBarActionButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    backdrop: Backdrop? = null,
+    tint: Color = MiuixTheme.colorScheme.onSurface,
+) {
+    val resolvedTint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSecondaryVariant
+    GlassIconButton(
+        onClick = { if (enabled) onClick() },
+        backdrop = backdrop,
+        modifier = modifier.then(if (!enabled) Modifier.semantics { disabled() } else Modifier),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(28.dp),
+            tint = resolvedTint,
+        )
+    }
+}
+
+/**
+ * 玻璃弹窗 / 底部抽屉内输入框与嵌套容器的通透底色：与 `GlassTextFieldDefaults`
+ * 共用 `onBackground` 半透明体系，兼顾浅/深色与动态取色下的层次与对比度。
+ */
+@Composable
+internal fun glassOverlayFieldBackgroundColor(): Color {
+    val scheme = MiuixTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
+    return scheme.onBackground.copy(alpha = if (isDark) 36f / 255f else 15f / 255f)
+}
 
 @Composable
 internal fun glassOverlayTextFieldColors(): TextFieldColors =
     GlassTextFieldDefaults.textFieldColors()
+
+internal val MiuixSheetZeroMargin = PaddingValues(0.dp)

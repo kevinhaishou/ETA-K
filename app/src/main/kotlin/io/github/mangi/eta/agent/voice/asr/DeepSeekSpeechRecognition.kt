@@ -12,7 +12,6 @@ import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechHttp
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
-
 internal suspend fun recognizeDeepSeekSpeech(
     config: DeepSeekAsrConfig,
     key: String,

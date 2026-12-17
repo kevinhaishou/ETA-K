@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.voice
 
+import android.content.pm.ServiceInfo
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
@@ -12,8 +13,10 @@ import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -114,15 +117,63 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var speechHeld = false
     private val speechForeground by lazy { AssistantSpeechForeground(this) }
     private val playback by lazy {
-        SpeechPlaybackController(this, scope, beforePlayback = speechForeground::playback, afterPlayback = speechForeground::stop)
+        SpeechPlaybackController(
+            this,
+            scope,
+            // 朗读同样走统一的类型推导；stop() 可能抛异常，必须兜住，
+            // 否则会打断播放控制在 finally 里的收尾。
+            beforePlayback = { runCatching { syncSpeechForeground(EtaSpeechPhase.IDLE, wantPlayback = true) } },
+            afterPlayback = { runCatching { syncSpeechForeground(EtaSpeechPhase.IDLE) } },
+        )
     }
+    /** 当前已提升的前台类型，避免重复 startForeground。 */
+    private var speechForegroundType: Int? = null
+
+    /**
+     * 按语音阶段维护前台服务类型。
+     *
+     * 录制 -> MICROPHONE，朗读 -> MEDIA_PLAYBACK，其余阶段直接退出前台。
+     * 只在类型真正变化时切换，避免每个状态回调都触发一次通知更新。
+     */
+    private fun syncSpeechForeground(
+        phase: EtaSpeechPhase,
+        wantPlayback: Boolean = false,
+    ) {
+        val target = when {
+            wantPlayback -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            phase == EtaSpeechPhase.STARTING ||
+                phase == EtaSpeechPhase.LISTENING ||
+                phase == EtaSpeechPhase.RECOGNIZING ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            else -> null
+        }
+        if (target == speechForegroundType) return
+        val previous = speechForegroundType
+        speechForegroundType = target
+        runCatching {
+            when (target) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE -> speechForeground.recording()
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK -> speechForeground.playback()
+                null -> if (previous != null) speechForeground.stop()
+            }
+        }.onFailure { failure ->
+            // 提升失败时不要卡在"以为已在前台"的错误状态，让下一次状态变化重试。
+            speechForegroundType = null
+            android.util.Log.w("EtaSpeechForeground", "提升前台服务失败: ${failure.message}")
+        }
+    }
+
     private val speechInput by lazy {
         SpeechInputController(
             context = this,
             scope = scope,
             automaticEndpoint = true,
-            beforeCapture = speechForeground::recording,
-            afterCapture = speechForeground::stop,
+            // 前台类型只由 syncSpeechForeground 统一按 phase 推导。
+            // 这里不要再直接调 stop()：录音结束会立刻进入 RECOGNIZING，
+            // 先退前台再提升等于主动制造一次"后台启动前台服务"的竞价窗口，
+            // 而 Android 15 正是在这个窗口拒绝麦克风。
+            beforeCapture = { syncSpeechForeground(EtaSpeechPhase.LISTENING) },
+            afterCapture = { syncSpeechForeground(EtaSpeechPhase.RECOGNIZING) },
             onResult = { text ->
                 speechState = EtaSpeechState()
                 submitPromptInternal(text, fromSpeech = true)
@@ -141,6 +192,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var backInvokedCallback: OnBackInvokedCallback? = null
     private var runJob: Job? = null
     private var dismissalJob: Job? = null
+    // 浮层是全屏 TYPE_APPLICATION_OVERLAY：内容未就绪前必须不可触摸，
+    // 否则整块屏幕的点击都会被空窗口吃掉（表现为"屏幕点不动"）。
+    private var touchGuardJob: Job? = null
+    private var overlayDismissReceiver: BroadcastReceiver? = null
     private var activeRunId: String? = null
     private var entryGeneration = 0L
     private var presentedEntryGeneration = -1L
@@ -164,6 +219,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     override fun onCreate() {
         super.onCreate()
         activeService = this
+        registerDismissReceiver()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -182,6 +238,10 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         scope.launch(Dispatchers.Main.immediate) {
             speechInput.state.collect { state ->
                 speechLevel = state.level
+                // 浮层不是前台 Activity：录音/播放期间必须把服务提升为对应前台类型，
+                // 否则 Android 15 会以 "started from background" 为由拒绝麦克风，
+                // 荣耀的上滑清理也会直接把进程算作可回收。
+                syncSpeechForeground(state.phase)
                 if (state.preview.isNotBlank() && state.preview != inputText.text.toString()) {
                     inputText.setTextAndPlaceCursorAtEnd(state.preview)
                 }
@@ -203,10 +263,20 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             AssistantSpeechForeground.ACTION_STOP -> { speechInput.cancel(); playback.stop() }
             ACTION_SHOW -> showEntry(intent.getStringExtra(EXTRA_SCREEN_CONTEXT_ID))
             ACTION_HANDOFF_READY -> finishHandoff()
+            ACTION_RUN_AUTOMATION -> {
+                val prompt = intent.getStringExtra(EXTRA_AUTOMATION_PROMPT).orEmpty()
+                if (prompt.isNotBlank()) {
+                    pendingAutomationPrompt = prompt
+                    showEntry(null)
+                }
+            }
             else -> Unit
         }
         return START_NOT_STICKY
     }
+
+    /** 通知触发自动化：浮层内容就绪后立即提交的 prompt。 */
+    private var pendingAutomationPrompt: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -216,6 +286,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         EtaAssistantScreenContexts.release(entryScreenContext?.id)
         entryScreenContext = null
         cancelCurrentRun()
+        unregisterDismissReceiver()
         removeWindow()
         scope.cancel()
         cancellationExecutor.shutdown()
@@ -344,6 +415,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         speechState = EtaSpeechState()
     }
 
+    /** 系统会话收到电源键时转交给入口浮层：录音中结束提交，空闲则关闭。 */
+    private fun handlePowerKey() {
+        val phase = speechInput.state.value.phase
+        when {
+            phase == EtaSpeechPhase.STARTING || phase == EtaSpeechPhase.LISTENING -> speechInput.finish()
+            phase == EtaSpeechPhase.RECOGNIZING -> Unit
+            else -> dismissAndStop()
+        }
+    }
+
     private fun switchToKeyboard() {
         speechInput.cancel()
         speechState = EtaSpeechState()
@@ -359,7 +440,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
             AgentAppTheme(
                 appearance = appearance,
-                applyDensityScale = false,
+                systemOverlay = true,
             ) {
                 // ColorOS 在 Overlay 窗口切换期间可能短暂使用软件画布；RuntimeShader
                 // 无法在该画布绘制，因此浮窗统一使用 Miuix 的圆角回退路径。
@@ -375,13 +456,20 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                         onEntranceFinished = {
                             if (generation == entryGeneration) {
                                 entryEntranceComplete = true
+                                setWindowTouchable(true)
                                 presentEntryInput()
                             }
                         },
                         onContentReady = {
                             if (generation == entryGeneration) {
                                 entryContentReady = true
+                                setWindowTouchable(true)
                                 presentEntryInput()
+                                // 通知触发自动化：内容就绪后立刻提交动作指令，无需用户再点一次。
+                                pendingAutomationPrompt?.let { prompt ->
+                                    pendingAutomationPrompt = null
+                                    submitPrompt(prompt)
+                                }
                             }
                         },
                         onInputFocus = {
@@ -430,6 +518,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 showWhenLocked or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -455,7 +544,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowView = view
         windowParams = params
         registerSystemBackCallback(view)
-        view.requestFocus()
+        startTouchGuard()
     }
 
     private fun createComposeView(content: @Composable () -> Unit): ComposeView =
@@ -751,7 +840,68 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         removeWindow(onComplete)
     }
 
+    private fun setWindowTouchable(touchable: Boolean) {
+        val view = windowView ?: return
+        val wm = windowManager ?: return
+        val params = windowParams ?: return
+        val target = if (touchable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (target != params.flags) {
+            params.flags = target
+            runCatching { wm.updateViewLayout(view, params) }.onFailure { throwable ->
+                AndroidAgentLogger.warnThrottled("eta_assistant_overlay_touchable_failed") {
+                    "Eta assistant overlay updateViewLayout failed: type=${throwable.javaClass.simpleName}"
+                }
+            }
+        }
+        if (touchable) {
+            runCatching { view.requestFocus() }
+        }
+    }
+
+    /** 窗口挂上但内容迟迟不就绪时强制收窗，避免全屏空窗口把整屏触摸锁死。 */
+    private fun startTouchGuard() {
+        touchGuardJob?.cancel()
+        touchGuardJob = scope.launch {
+            delay(TOUCH_GUARD_TIMEOUT_MS)
+            if (entryContentReady || entryEntranceComplete) return@launch
+            if (windowView == null) return@launch
+            AndroidAgentLogger.warn("Eta assistant overlay stuck without content, dismissing")
+            withContext(Dispatchers.Main.immediate) { dismissAndStop() }
+        }
+    }
+
+    /** 远程解围：root 用 am broadcast 强制收掉浮层，不必重启手机。 */
+    private fun registerDismissReceiver() {
+        if (overlayDismissReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                AndroidAgentLogger.warn("Eta assistant overlay dismissed by broadcast")
+                dismissAndStop()
+            }
+        }
+        runCatching {
+            registerReceiver(receiver, IntentFilter(ACTION_DISMISS_OVERLAY), Context.RECEIVER_EXPORTED)
+            overlayDismissReceiver = receiver
+        }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("eta_assistant_overlay_receiver_failed") {
+                "Eta assistant overlay dismiss receiver failed: type=${throwable.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun unregisterDismissReceiver() {
+        val receiver = overlayDismissReceiver ?: return
+        overlayDismissReceiver = null
+        runCatching { unregisterReceiver(receiver) }
+    }
+
     private fun removeWindow(onComplete: ((Boolean) -> Unit)? = null) {
+        touchGuardJob?.cancel()
+        touchGuardJob = null
         entryShownUptimeMs = 0L
         entryInputPending = false
         playback.stop()
@@ -894,7 +1044,14 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     }
 
     internal companion object {
+        private const val TOUCH_GUARD_TIMEOUT_MS = 8_000L
+        private const val ACTION_DISMISS_OVERLAY = "io.github.kevinhaishou.etak.action.DISMISS_OVERLAY"
+
         const val ACTION_SHOW = "io.github.mangi.eta.agent.voice.SHOW"
+        // ETA-K 定制：通知触发自动化入口
+        const val ACTION_RUN_AUTOMATION = "io.github.mangi.eta.agent.voice.RUN_AUTOMATION"
+        private const val EXTRA_AUTOMATION_PROMPT = "automation_prompt"
+        private const val EXTRA_AUTOMATION_SOURCE = "automation_source"
         const val ACTION_OPEN_CONVERSATION = "io.github.mangi.eta.agent.voice.OPEN_CONVERSATION"
         const val EXTRA_CONVERSATION_KEY = "io.github.mangi.eta.agent.voice.extra.CONVERSATION_KEY"
         private const val EXTRA_SCREEN_CONTEXT_ID = "assistant_screen_context_id"
@@ -976,6 +1133,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             }
         }
 
+        /** 通知触发自动化：把规则动作指令提交给浮层执行。 */
+        fun runAutomation(context: Context, source: String, prompt: String) {
+            context.applicationContext.startService(
+                Intent(context.applicationContext, EtaAssistantOverlayService::class.java)
+                    .setAction(ACTION_RUN_AUTOMATION)
+                    .putExtra(EXTRA_AUTOMATION_PROMPT, prompt)
+                    .putExtra(EXTRA_AUTOMATION_SOURCE, source),
+            )
+        }
+
         fun show(context: Context, screenContextId: String?) {
             context.applicationContext.startService(
                 Intent(context.applicationContext, EtaAssistantOverlayService::class.java)
@@ -988,6 +1155,20 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             context.applicationContext.stopService(
                 Intent(context.applicationContext, EtaAssistantOverlayService::class.java),
             )
+        }
+
+        /** 系统会话收到电源键时转交给入口浮层，语义与浮层内的结束 / 关闭一致。 */
+        fun handlePowerKey(context: Context) {
+            val service = activeService
+            if (service == null) {
+                EtaVoiceInteractionSession.requestHideForForegroundOperation(context)
+                return
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                service.handlePowerKey()
+            } else {
+                mainHandler.post { activeService?.handlePowerKey() }
+            }
         }
 
         fun notifyHandoffReady(context: Context) {

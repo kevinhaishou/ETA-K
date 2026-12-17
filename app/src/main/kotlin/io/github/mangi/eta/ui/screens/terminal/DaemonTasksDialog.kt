@@ -27,6 +27,7 @@ import io.github.mangi.eta.ui.state.DaemonTaskUi
 import io.github.mangi.eta.ui.state.displayName
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.coui.CouiNoticeDialog
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -37,6 +38,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Prohibit
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun DaemonTasksDialog(
@@ -70,7 +73,30 @@ internal fun DaemonTasksDialog(
             }
         }
     }
-}
+
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiNoticeDialog(
+                visible = show,
+                title = stringResource(R.string.terminal_daemon_tasks),
+                message = null,
+                scrollableContent = false,
+                onDismissRequest = onDismiss,
+            ) {
+                body()
+            }
+        }
+        AppearanceUiStyle.MIUIX -> {
+            GlassDialog(
+                show = show,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.terminal_daemon_tasks),
+                onDismissRequest = onDismiss,
+            ) {
+                body()
+            }
+        }
+    }}
 
 @Composable
 private fun DaemonTaskRow(

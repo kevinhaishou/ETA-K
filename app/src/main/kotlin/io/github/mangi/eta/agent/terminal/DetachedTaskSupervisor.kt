@@ -1,7 +1,6 @@
 package io.github.mangi.eta.agent.terminal
 
 import io.github.mangi.eta.core.AgentLogger
-
 import android.content.Context
 import java.io.File
 import java.util.UUID

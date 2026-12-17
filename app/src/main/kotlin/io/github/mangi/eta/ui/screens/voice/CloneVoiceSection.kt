@@ -33,8 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.mangi.eta.agent.voice.audio.SpeechFailure
-import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 
 /**
  * 语音克隆（实验）：导入模型目录 + 导入参考音频，用参考音频的音色合成指定文本。

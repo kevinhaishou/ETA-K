@@ -20,7 +20,6 @@ import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechHttp
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
-
 internal suspend fun recognizeSpeechFile(
     context: Context,
     settings: SpeechSettings,
@@ -30,6 +29,15 @@ internal suspend fun recognizeSpeechFile(
 ): String = withContext(Dispatchers.IO) {
     withTimeout(300_000) {
         when (settings.asr) {
+            AsrProvider.SYSTEM -> throw SpeechFailure(
+                SpeechErrorCode.CONFIGURATION,
+                "本机语音识别不经过文件上传",
+            )
+            AsrProvider.LOCAL,
+            AsrProvider.OFFLINE -> throw SpeechFailure(
+                SpeechErrorCode.CONFIGURATION,
+                "离线识别不经过文件上传",
+            )
             AsrProvider.MIMO -> {
                 onProgress(AppStrings.get(R.string.voice_i18n_progress_recognizing, "正在识别"))
                 recognizeMimoSpeech(settings.mimoAsr, credentials.mimoAsr, wav)

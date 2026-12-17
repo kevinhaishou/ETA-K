@@ -16,7 +16,6 @@ import io.github.mangi.eta.agent.voice.audio.SpeechHttp
 import io.github.mangi.eta.agent.voice.audio.SpeechSegmentAudio
 import io.github.mangi.eta.agent.voice.audio.readSpeechEvents
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
-
 internal suspend fun synthesizeGemini(
     config: GeminiTtsConfig,
     key: String,
@@ -103,7 +102,7 @@ internal class GeminiSpeechDecoder(onAudio: (ByteArray) -> Unit) {
     fun end() = audio.end(completed)
 }
 
-internal fun geminiFailure(error: JSONObject?): SpeechFailure = when (error?.optString("status")) {
+private fun geminiFailure(error: JSONObject?): SpeechFailure = when (error?.optString("status")) {
     "UNAUTHENTICATED", "PERMISSION_DENIED" -> SpeechFailure(
         SpeechErrorCode.AUTHENTICATION,
         AppStrings.get(

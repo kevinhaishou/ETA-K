@@ -373,7 +373,7 @@ internal object ImageGenSettingsRepository {
             }
         }
         val baseUrl = if (linked != null) {
-            normalizeSiliconFlowEndpoint(linked.baseUrl, SiliconFlowImageConfig.DEFAULT_BASE_URL)
+            linked.baseUrl.trim().ifEmpty { SiliconFlowImageConfig.DEFAULT_BASE_URL }
         } else {
             cfg.baseUrl.trim().ifEmpty { SiliconFlowImageConfig.DEFAULT_BASE_URL }
         }
@@ -430,7 +430,7 @@ internal object ImageGenSettingsRepository {
         return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
     }
 
-    /** 将阿里百炼兼容端点规范化为 DashScope 原生接口根域名，保留用户专属业务空间域名。 */
+    /** 将阿里百炼 OpenAI 兼容端点规范化为 DashScope 原生接口根域名，保留用户专属业务空间域名。 */
     internal fun normalizeDashScopeEndpoint(raw: String, fallback: String): String {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isEmpty()) return fallback.trimEnd('/')

@@ -38,6 +38,9 @@ internal fun AsrProvider.label(): String = stringResource(
         AsrProvider.MIMO -> R.string.speech_asr_mimo
         AsrProvider.DEEPSEEK -> R.string.speech_asr_deepseek
         AsrProvider.OPENAI_COMPATIBLE -> R.string.speech_asr_openai
+        AsrProvider.SYSTEM -> R.string.speech_asr_system
+        AsrProvider.OFFLINE -> R.string.speech_asr_offline
+        AsrProvider.LOCAL -> R.string.speech_asr_local
     },
 )
 
@@ -52,6 +55,8 @@ internal fun TtsProvider.label(): String = stringResource(
         TtsProvider.MIMO -> R.string.speech_tts_mimo
         TtsProvider.DEEPSEEK -> R.string.speech_tts_deepseek
         TtsProvider.OPENAI_COMPATIBLE -> R.string.speech_tts_openai
+        TtsProvider.ANDROID -> R.string.speech_tts_android
+        TtsProvider.CLONE -> R.string.speech_tts_clone
     },
 )
 

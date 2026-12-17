@@ -194,32 +194,36 @@ internal fun ConsoleScreen(
         )
     }
 
-    DaemonTasksDialog(
-        show = showTasks,
-        tasks = terminalState.daemonTasks,
-        onDismiss = { showTasks = false },
-        onStop = terminalStore::stopDaemonTask,
-        onLoadLogs = terminalStore::daemonLogs,
-    )
+    if (showTasks) {
+        DaemonTasksDialog(
+            show = showTasks,
+            tasks = terminalState.daemonTasks,
+            onDismiss = { showTasks = false },
+            onStop = terminalStore::stopDaemonTask,
+            onLoadLogs = terminalStore::daemonLogs,
+        )
+    }
 
-    SessionListDialog(
-        show = showSessions,
-        rows = state.sessions.map { session ->
-            SessionDialogRow(
-                id = session.id,
-                environment = session.environment,
-                subtitle = "",
-                active = session.id == state.activeSessionId,
-                running = !session.exited,
-                alive = !session.exited,
-            )
-        },
-        onDismiss = { showSessions = false },
-        onSelect = store::switchSession,
-        onRestart = store::restartSession,
-        onClose = store::closeSession,
-        onNew = store::newSession,
-    )
+    if (showSessions) {
+        SessionListDialog(
+            show = showSessions,
+            rows = state.sessions.map { session ->
+                SessionDialogRow(
+                    id = session.id,
+                    environment = session.environment,
+                    subtitle = "",
+                    active = session.id == state.activeSessionId,
+                    running = !session.exited,
+                    alive = !session.exited,
+                )
+            },
+            onDismiss = { showSessions = false },
+            onSelect = store::switchSession,
+            onRestart = store::restartSession,
+            onClose = store::closeSession,
+            onNew = store::newSession,
+        )
+    }
 }
 
 private val GRID_HORIZONTAL_PADDING = 8.dp

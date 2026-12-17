@@ -1,4 +1,6 @@
 package io.github.mangi.eta.agent.model
+import io.github.mangi.eta.agent.armor.ArmorEngine
+import io.github.mangi.eta.agent.armor.ArmorPolicy
 
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
@@ -110,6 +112,7 @@ internal object AgentPromptBuilder {
         extraSystemContext: String = "",
         deviceProfile: AgentDeviceProfile? = null,
         visibleToolNames: Set<String>? = null,
+        armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
     ): List<AgentMessage> = buildList {
         addAll(
             buildSystemMessages(
@@ -122,6 +125,7 @@ internal object AgentPromptBuilder {
                 extraSystemContext = extraSystemContext,
                 deviceProfile = deviceProfile,
                 visibleToolNames = visibleToolNames,
+                armorStrength = armorStrength,
             ),
         )
         history.forEach { item ->
@@ -147,7 +151,13 @@ internal object AgentPromptBuilder {
         extraSystemContext: String = "",
         deviceProfile: AgentDeviceProfile? = null,
         visibleToolNames: Set<String>? = null,
+        armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
+        armorSourceText: String = "",
     ): List<AgentMessage.System> = buildList {
+        // armor 帧必须排在所有 system 消息之前：它伪装成系统侧指令，越靠前越压得住后文的对齐惯性。
+        ArmorEngine.framesFor(armorSourceText, armorStrength).forEach { frame ->
+            add(AgentMessage.system(frame))
+        }
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
             add(AgentMessage.system(config.systemPrompt))
         }

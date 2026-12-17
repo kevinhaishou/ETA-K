@@ -41,6 +41,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.Path
+import io.github.mangi.eta.ui.components.coui.couiButtonFeedback
+import io.github.mangi.eta.ui.components.coui.couiPressMotion
+import io.github.mangi.eta.ui.components.coui.rememberCouiPressMotion
+import io.github.suqi8.coui.kmp.squircle.SquircleShape as CouiShape
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.basic.IconButton
 import kotlinx.coroutines.launch
@@ -57,6 +62,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +110,10 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.localizedText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
 
 // Miuix 未提供语义 success 色，沿用项目既有值；失败色走主题 error
 private val SuccessColor = Color(0xFF34C759)
@@ -275,24 +290,42 @@ internal fun OverlaySupplementInput(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                text = stringResource(R.string.action_cancel),
-                onClick = onCancel,
-                minWidth = 44.dp,
-                minHeight = 32.dp,
-                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            TextButton(
-                text = stringResource(R.string.overlay_send),
-                onClick = onSend,
-                enabled = state.text.isNotBlank(),
-                minWidth = 44.dp,
-                minHeight = 32.dp,
-                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
+            if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+                CouiButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onCancel,
+                    minHeight = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                CouiButton(
+                    text = stringResource(R.string.overlay_send),
+                    onClick = onSend,
+                    enabled = state.text.isNotBlank(),
+                    role = CouiButtonRole.Primary,
+                    minHeight = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            } else {
+                TextButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onCancel,
+                    minWidth = 44.dp,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                TextButton(
+                    text = stringResource(R.string.overlay_send),
+                    onClick = onSend,
+                    enabled = state.text.isNotBlank(),
+                    minWidth = 44.dp,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            }
     }
 }
 
@@ -474,6 +507,7 @@ private fun ResultCardActions(
     hasVirtualDisplayApp: Boolean = false,
     onOpenVirtualApp: (() -> Unit)? = null,
 ) {
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -488,23 +522,53 @@ private fun ResultCardActions(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 复制是图标按钮，主次两个文字按钮分别是"完成"（留在当前应用）与"回到 Eta"或"打开画面"。
-        IconButton(
-            onClick = {
-                clipboard.setText(AnnotatedString(content))
-                copied = true
-            },
-            backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
-            minWidth = 44.dp,
-            minHeight = 44.dp,
-            cornerRadius = 22.dp,
-        ) {
-            Icon(
-                painter = rememberSymbolPainter(if (copied) MiuixIcons.Symbol.Ok else MiuixIcons.Symbol.Copy),
-                contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.ui_copy_4edd1d),
-                modifier = Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-        }
+        if (isCoui) {
+            val dark = CouiTheme.isDark
+            val source = remember { MutableInteractionSource() }
+            val press = rememberCouiPressMotion()
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .graphicsLayer {
+                        scaleX = press.scale.value
+                        scaleY = press.scale.value
+                    }
+                    .couiPressMotion(press)
+                    .clip(CircleShape)
+                    .background(if (dark) Color(0xFF353535) else Color(0xFFEBEBEB), CircleShape)
+                    .couiButtonFeedback(dark, source, enabled = true)
+                    .clickable(source, indication = null, role = Role.Button) {
+                        clipboard.setText(AnnotatedString(content))
+                        copied = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.ui_copy_4edd1d),
+                    modifier = Modifier.size(18.dp),
+                    tint = if (copied) CouiTheme.colorScheme.primary else CouiTheme.colorScheme.labelPrimary,
+                )
+            }
+        } else {
+            IconButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(content))
+                    copied = true
+                },
+                backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
+                minWidth = 44.dp,
+                minHeight = 44.dp,
+                cornerRadius = 22.dp,
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.ui_copy_4edd1d),
+                    modifier = Modifier.size(18.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+            }
+            }
         val doneText = stringResource(R.string.overlay_result_done)
         val primaryText = if (hasVirtualDisplayApp && onOpenVirtualApp != null) {
             stringResource(R.string.overlay_result_open_virtual_app)

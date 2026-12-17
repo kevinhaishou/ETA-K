@@ -22,6 +22,13 @@ import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
+import io.github.mangi.eta.ui.components.coui.CouiBottomSheet
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceFooter
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
@@ -29,9 +36,13 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun AssistantOverlaySettingsScreen(
@@ -130,54 +141,118 @@ internal fun AssistantOverlaySettingsScreen(
     val unsupportedSummary = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val noteText = stringResource(R.string.assistant_overlay_settings_note)
 
-    ScaffoldPage(
-        title = pageTitle,
-        onBack = onBack,
-        overlay = {
-            GlassBottomSheet(
-                show = showModelSheet,
-                backdrop = currentGlassOverlayBackdrop(),
-                progressiveBlur = false,
-                title = modelTitle,
-                onDismissRequest = { showModelSheet = false },
-                insideMargin = DpSize(0.dp, 0.dp),
-            ) { _ ->
-                OptionalModelPickerContent(
-                    pickerState = pickerState,
-                    selectedSecondaryModelId = resolvedCustom?.model?.id,
-                    followTitle = followTitle,
-                    followSubtitle = followSubtitle,
-                    onSelectModel = onSelectModel,
-                )
-            }
-        },
-    ) {
-        item(key = "assistant_overlay_settings_group") {
-            SmallTitle(groupTitle)
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiScaffoldPage(
+                title = pageTitle,
+                onBack = onBack,
+                overlay = {
+                    CouiBottomSheet(
+                        show = showModelSheet,
+                        onDismissRequest = { showModelSheet = false },
+                        title = modelTitle,
+                    ) {
+                        OptionalModelPickerContent(
+                            pickerState = pickerState,
+                            selectedSecondaryModelId = resolvedCustom?.model?.id,
+                            followTitle = followTitle,
+                            followSubtitle = followSubtitle,
+                            onSelectModel = onSelectModel,
+                        )
+                    }
+                },
             ) {
-                ArrowPreference(
-                    title = modelTitle,
-                    summary = modelSummary,
-                    onClick = { showModelSheet = true },
-                )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
-                        title = effortTitle,
-                        items = effortLabels,
-                        selectedIndex = selectedEffortIndex,
+                CouiPreferenceGroup(title = groupTitle) {
+                    item {
+                        CouiPreference(
+                            title = modelTitle,
+                            summary = modelSummary,
+                            onClick = { showModelSheet = true },
+                        )
+                    }
+                    if (effortOptions.size > 1) {
+                        item {
+                            CouiDropdownPreference(
+                                title = effortTitle,
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                onSelectedIndexChange = onEffortChange,
+                            )
+                        }
+                    } else {
+                        item {
+                            CouiPreference(
+                                title = effortTitle,
+                                summary = unsupportedSummary,
+                                enabled = false,
+                                showChevron = false,
+                            )
+                        }
+                    }
+                }
+                CouiPreferenceFooter(text = noteText)
+                CouiPageBottomSpacer()
+            }
+        }
+
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = pageTitle,
+                onBack = onBack,
+                overlay = {
+                    GlassBottomSheet(
+                        show = showModelSheet,
                         backdrop = currentGlassOverlayBackdrop(),
-                        onSelectedIndexChange = onEffortChange,
-                    )
-                } else {
-                    BasicComponent(
-                        title = effortTitle,
-                        summary = unsupportedSummary,
-                        enabled = false,
-                    )
+                        title = modelTitle,
+                        onDismissRequest = { showModelSheet = false },
+                        insideMargin = DpSize(0.dp, 0.dp),
+                    ) {
+                        OptionalModelPickerContent(
+                            pickerState = pickerState,
+                            selectedSecondaryModelId = resolvedCustom?.model?.id,
+                            followTitle = followTitle,
+                            followSubtitle = followSubtitle,
+                            onSelectModel = onSelectModel,
+                        )
+                    }
+                },
+            ) {
+                item(key = "assistant_overlay_settings_group") {
+                    SmallTitle(groupTitle)
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        ArrowPreference(
+                            title = modelTitle,
+                            summary = modelSummary,
+                            onClick = { showModelSheet = true },
+                        )
+                        if (effortOptions.size > 1) {
+                            GlassDropdownPreference(
+                                title = effortTitle,
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                backdrop = currentGlassOverlayBackdrop(),
+                                onSelectedIndexChange = onEffortChange,
+                            )
+                        } else {
+                            BasicComponent(
+                                title = effortTitle,
+                                summary = unsupportedSummary,
+                                enabled = false,
+                            )
+                        }
+                    }
+                    Text(
+                        text = noteText,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .padding(horizontal = 28.dp)
+                            .padding(bottom = 12.dp),
+                            )
                 }
             }
             FooterHint(text = noteText)

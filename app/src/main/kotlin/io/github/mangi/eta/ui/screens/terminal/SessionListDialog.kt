@@ -23,6 +23,7 @@ import io.github.mangi.eta.agent.terminal.TerminalEnvironment
 import io.github.mangi.eta.ui.state.displayName
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -34,6 +35,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Immutable
 internal data class SessionDialogRow(
@@ -83,18 +86,45 @@ internal fun SessionListDialog(
                 }
             }
         }
-        GlassDialogButton(
-            onClick = { onNew(); onDismiss() },
-            role = GlassDialogButtonRole.Primary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.terminal_new_session),
-                style = MiuixTheme.textStyles.button,
-            )
+    }
+
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiConfirmDialog(
+                visible = show,
+                title = stringResource(R.string.terminal_sessions),
+                message = null,
+                confirmText = stringResource(R.string.terminal_new_session),
+                cancelText = stringResource(R.string.action_close),
+                scrollableContent = false,
+                onConfirm = { onNew(); onDismiss() },
+                onDismissRequest = onDismiss,
+            ) {
+                listBody()
+            }
         }
+        AppearanceUiStyle.MIUIX -> {
+            GlassDialog(
+                show = show,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.terminal_sessions),
+                onDismissRequest = onDismiss,
+            ) {
+                listBody()
+                GlassDialogButton(
+                    onClick = { onNew(); onDismiss() },
+                    role = GlassDialogButtonRole.Primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.terminal_new_session),
+                        style = MiuixTheme.textStyles.button,
+                    )
+                }
+            }
+            }
     }
 }
 

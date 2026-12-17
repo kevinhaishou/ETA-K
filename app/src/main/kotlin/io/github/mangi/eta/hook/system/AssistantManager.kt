@@ -7,7 +7,6 @@ import io.github.mangi.eta.hook.support.HookRegistrar
 import io.github.mangi.eta.core.ModuleConfig
 import io.github.mangi.eta.core.ModuleLogger
 import io.github.mangi.eta.core.safeLogType
-
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ContentResolver

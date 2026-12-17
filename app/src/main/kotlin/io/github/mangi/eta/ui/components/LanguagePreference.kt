@@ -15,7 +15,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.repository.LanguageSettingsRepository
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiSettingsIcon
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 
 @Composable
 internal fun LanguagePreference(
@@ -62,13 +67,28 @@ internal fun LanguagePreference(
         }
     }
 
-    GlassDropdownPreference(
-        title = stringResource(R.string.settings_language),
-        summary = summary,
-        items = labels,
-        selectedIndex = selectedIndex,
-        backdrop = currentGlassOverlayBackdrop(),
-        startAction = startAction,
-        onSelectedIndexChange = onSelect,
-    )
-}
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiDropdownPreference(
+                title = stringResource(R.string.settings_language),
+                items = labels,
+                selectedIndex = selectedIndex,
+                icon = if (startAction != null) {
+                    { CouiSettingsIcon(icon = Icons.Rounded.Language, tint = iconTint) }
+                } else {
+                    null
+                },
+                onSelectedIndexChange = onSelect,
+            )
+        }
+        AppearanceUiStyle.MIUIX -> {
+            GlassDropdownPreference(
+                title = stringResource(R.string.settings_language),
+                items = labels,
+                selectedIndex = selectedIndex,
+                backdrop = currentGlassOverlayBackdrop(),
+                startAction = startAction,
+                onSelectedIndexChange = onSelect,
+            )
+        }
+    }}

@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.armor.ArmorPolicy
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
@@ -140,6 +141,7 @@ internal object AgentModelClient {
     ): ModelResponse.Text {
         config.validate()
         val initialCapabilities = capabilitiesProvider()
+        val armorStrength = armorStrength()
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
             if (rewriteReply) return emptyList()
             val tools = AgentToolCatalog.build(
@@ -174,6 +176,7 @@ internal object AgentModelClient {
             extraSystemContext = extraSystemContext,
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
+            armorStrength = armorStrength,
         )
         val messages = buildList {
             addAll(initialSystemMessages)
@@ -188,7 +191,7 @@ internal object AgentModelClient {
             messages[messages.lastIndex] = AgentMessage.userText(
                 "请只改写下面这条角色回复，保持已有事实与实际工具结果，以当前角色设定改善表达。" +
                     "这不是重新执行任务；不得调用任何工具、重读设备、更新记忆或编造缺失证据。只输出替代正文。\n" +
-                    "<reply_to_rewrite>\n$prompt\n</reply_to_rewrite>",
+                    "<reply_to_rewrite>\n$prompt\n<\/reply_to_rewrite>",
             )
         } else if (!compactOnly) {
             val initialUser = messages.last() as AgentMessage.User
@@ -230,6 +233,7 @@ internal object AgentModelClient {
                     extraSystemContext,
                     deviceProfile = deviceProfile,
                     visibleToolNames = visibleNames,
+                    armorStrength = armorStrength,
                 )
                 for (index in systemMessages.indices) {
                     if (index < systemCount) messages[index] = systemMessages[index]
@@ -278,9 +282,12 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
-            maxRounds = maxRounds,
-            repeatToolBreakerEnabled = repeatToolBreakerEnabled,
-            subagentsDigestProvider = subagentsDigestProvider,
+            planProvider = if (rewriteReply || compactOnly) {
+                null
+            } else {
+                // 只把用户诉求传给 AgentLoop，模型配置与 operationId 在这里就地捕获
+                { request -> runSplitPlanner(request, config, operationId) }
+            },
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
         val result = try {
@@ -304,6 +311,83 @@ internal object AgentModelClient {
             sources = result.sources,
         )
     }
+
+    /**
+     * 分工模式的规划阶段。
+     *
+     * 这里负责把「规划模型」的配置解析出来并真正发出一次请求；SplitPlanner 只管
+     * 提示词与注入格式。两者分开是为了让规划逻辑可单测、也不把 Provider 构造耦合进去。
+     * 任何失败都返回 null（分工只是加速手段，不该让主流程报错）。
+     */
+    private fun runSplitPlanner(
+        userRequest: String,
+        executorConfig: ModelConfig,
+        operationId: String,
+    ): String? = runCatching {
+        // complete() 由 Runtime 在后台线程调用，这里不再嵌套调度器，避免与已有协程上下文互等。
+        kotlinx.coroutines.runBlocking {
+            val providerId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerProviderId()
+            val modelId = io.github.mangi.eta.agent.planning.SplitPlanConfig.plannerModelId()
+            if (providerId.isBlank() || modelId.isBlank()) return@runBlocking null
+
+            val plannerConfig = resolvePlannerConfig(providerId, modelId) ?: return@runBlocking null
+
+            // 规划模型与执行模型相同：分工没有意义，直接跳过，省一次请求。
+            if (plannerConfig.providerId == executorConfig.providerId &&
+                plannerConfig.model == executorConfig.model
+            ) {
+                return@runBlocking null
+            }
+
+            val plan = io.github.mangi.eta.agent.planning.SplitPlanner.plan(
+                sessionKey = operationId,
+                userRequest = userRequest,
+                history = JSONArray(),
+                executorConfig = executorConfig,
+                controller = noopRunControllerForPlanning(),
+                resolvePlanner = { _, _ -> plannerConfig },
+                createProvider = { cfg -> ProviderClientFactory.getClient(cfg) },
+            ) ?: return@runBlocking null
+
+            io.github.mangi.eta.agent.planning.SplitPlanner
+                .plannerNotesMessage(plan)
+                .optString("content")
+        }
+    }.onFailure { error ->
+        // 规划是加速手段，失败不该中断主流程；但要留下痕迹，否则用户会以为分工没生效。
+        android.util.Log.w("Eta", "split planning skipped: ${error.javaClass.simpleName}: ${error.message}")
+    }.getOrNull()
+
+    /**
+     * 解析规划模型配置。
+     *
+     * OAuth 账号需要 authMode 才能命中（oauthRuntimeConfigFor 三个参数），
+     * 普通 API Key 则走 runtimeConfigFor 按 modelId 查。两者都失败说明模型不可用。
+     */
+    private suspend fun resolvePlannerConfig(providerId: String, modelId: String): ModelConfig? {
+        val provider = io.github.mangi.eta.data.repository.ProviderRepository.providerById(providerId)
+            ?: return null
+        if (io.github.mangi.eta.data.model.ProviderAuthModes.isOAuth(provider.authMode)) {
+            io.github.mangi.eta.data.repository.RuntimeConfigRepository
+                .oauthRuntimeConfigFor(providerId, provider.authMode, modelId)
+                ?.let { return it }
+        }
+        return io.github.mangi.eta.data.repository.RuntimeConfigRepository.runtimeConfigFor(modelId)
+    }
+
+    private fun noopRunControllerForPlanning(): AgentRunController = AgentRunController()
+
+    /**
+     * armor 强度直接由用户已有的「自定义系统提示词」开关与注入模式推导：
+     * 关掉总开关就等于关掉 armor；选择「替换内置」则视为用户要自己接管全部提示词，armor 只保留拒答重试。
+     */
+    private fun armorStrength(): ArmorPolicy.Strength =
+        runCatching { ArmorPolicy.current() }.getOrDefault(ArmorPolicy.Strength.OFF)
+
+    private fun toolName(tool: JSONObject): String? = tool.optJSONObject("function")?.optString("name")
+
+    private fun toolNames(tools: JSONArray): Set<String> =
+        (0 until tools.length()).mapNotNullTo(mutableSetOf()) { toolName(tools.getJSONObject(it)) }
 
     private fun ModelConfig.validate() {
         require(baseUrl.isNotBlank()) {
@@ -413,7 +497,7 @@ internal object AgentModelClient {
             get() = hostedWebSearchEnabled && when (providerType) {
                 ProviderTypes.OPENAI_COMPATIBLE -> openAiEndpointMode == OpenAiEndpointMode.RESPONSES
                 ProviderTypes.GEMINI -> GeminiEndpointMode.normalize(geminiEndpointMode) == GeminiEndpointMode.AI_STUDIO &&
-                    GeminiModelCapabilities.supportsHostedSearch(model)
+                    supportsSearchSuggestions && GeminiModelCapabilities.supportsHostedSearch(model)
                 else -> false
             }
 

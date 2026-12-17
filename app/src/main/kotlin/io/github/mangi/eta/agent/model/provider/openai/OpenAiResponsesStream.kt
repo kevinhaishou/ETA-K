@@ -1,6 +1,13 @@
 package io.github.mangi.eta.agent.model.provider.openai
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import io.github.mangi.eta.agent.model.AgentAssistantBlock
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.ProviderReplayOrigin
@@ -13,12 +20,15 @@ import io.github.mangi.eta.agent.model.provider.AssistantStopReason
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.readProviderSse
-import io.github.mangi.eta.agent.runtime.AgentRunController
-import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.core.AppStrings
 import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.mangi.eta.agent.model.provider.AgentHttpClient
+import io.github.mangi.eta.agent.model.provider.ProviderRequest
+import io.github.mangi.eta.agent.model.provider.ProviderRequestHeaders
+import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
+import io.github.mangi.eta.agent.model.provider.ProviderUrls
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 
 internal object OpenAiResponsesStream {
     private const val MAX_ERROR_CHARS = 600
@@ -31,7 +41,71 @@ internal object OpenAiResponsesStream {
         runController: AgentRunController,
         origin: ProviderReplayOrigin = ProviderReplayOrigin.of(EndpointKind.RESPONSES),
         onEvent: (ProviderEvent) -> Unit,
-    ): AgentMessage.Assistant {
+    ): ProviderResponse {
+        val config = request.effectiveConfig
+        val httpRequest = buildHttpRequest(request)
+        runController.throwIfCancelled()
+        onEvent(ProviderEvent.RequestStarted)
+        return AuthorizedProviderHttp.execute(
+            client = AgentHttpClient.modelClient(request.purpose),
+            providerId = config.providerId,
+            authMode = config.authMode,
+            request = httpRequest,
+            controller = runController,
+        ) { response ->
+            onEvent(ProviderEvent.ResponseHeaders(response.code))
+            if (!response.isSuccessful) {
+                throw AgentModelFailure.http(response.code, response.peekBody(16_384).string())
+            }
+            val assistant = readStreamingResponse(
+                stream = response.body.byteStream(),
+                runController = runController,
+                onEvent = onEvent,
+            )
+            onEvent(ProviderEvent.Completed(assistant.optString("finish_reason").ifBlank { null }))
+            ProviderResponse(assistant)
+        }
+    }
+
+    internal fun buildHttpRequest(request: ProviderRequest): Request {
+        val config = request.effectiveConfig
+        require(config.openAiEndpointMode == OpenAiEndpointMode.RESPONSES) {
+            AppStrings.get(R.string.provider_err_not_responses_api, "当前 Provider 未配置为 Responses API")
+        }
+        val body = buildRequestJson(config, request.messages, request.effectiveTools, request.purpose)
+            .toString()
+            .toRequestBody(JSON_MEDIA_TYPE)
+        val headers = okhttp3.Headers.Builder()
+            .add("Content-Type", "application/json; charset=utf-8")
+            .add("Accept", "text/event-stream")
+            .apply {
+                if (config.apiKey.isNotBlank()) add("Authorization", "Bearer ${config.apiKey}")
+            }
+            .also {
+                ProviderRequestHeaders.mergeInto(
+                    it, config.baseUrl, config.customHeaders, request.sessionId, config.authMode, config.model,
+                )
+            }
+            .build()
+        return Request.Builder()
+            .url(ProviderUrls.openAiResponsesUrl(config.baseUrl))
+            .headers(headers)
+            .post(body)
+            .build()
+    }
+
+    internal fun buildRequestJson(
+        config: AgentModelClient.ModelConfig,
+        messages: JSONArray,
+        tools: JSONArray,
+        purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
+    ): JSONObject = ResponsesRequestBuilder.build(config, messages, tools, purpose)
+
+    internal fun readStreamingResponse(
+        stream: java.io.InputStream?,
+        runController: AgentRunController,
+        onEvent: (ProviderEvent) -> Unit,
+    ): JSONObject {
         if (stream == null) error(AppStrings.get(R.string.provider_err_no_response_stream, "模型接口未返回响应流"))
         val streamedText = StringBuilder()
         val streamedReasoning = StringBuilder()

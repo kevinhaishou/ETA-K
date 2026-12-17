@@ -43,6 +43,8 @@ internal class AgentAppViewModel(
         ),
     )
     val skills = AgentSkillsStore(application, viewModelScope)
+    val plugins = AgentPluginsStore(application, viewModelScope)
+    val skillMarket = SkillMarketStore(application, viewModelScope)
     val memory = AgentMemoryStore(application, viewModelScope)
     val permissionHealth = PermissionHealthStore(application, viewModelScope)
     private val terminalHost = TerminalSessionHost.get(application)

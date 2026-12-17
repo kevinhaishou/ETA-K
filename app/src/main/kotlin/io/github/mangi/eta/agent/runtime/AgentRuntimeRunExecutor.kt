@@ -30,6 +30,9 @@ import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
+import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
+import io.github.mangi.eta.agent.plugin.tool.PluginRunSnapshot
+import io.github.mangi.eta.agent.plugin.tool.PluginToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.skill.SkillCompatibilityChecker
@@ -102,6 +105,7 @@ internal class AgentRuntimeRunExecutor(
         var toolsBinding: AgentRunController.ResourceBinding? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
+        var pluginToolExecutor: PluginToolExecutor? = null
         var response: AgentModelClient.ModelResponse.Text? = null
         var cancelled = false
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
@@ -223,10 +227,9 @@ internal class AgentRuntimeRunExecutor(
             ): AgentLocalTools = AgentLocalTools(
                 context = appContext,
                 logger = AndroidAgentLogger,
-                browserRunId = targetBrowserRunId,
-                browserSession = targetBrowserSession,
-                browserSessionProvider = targetBrowserSessionProvider,
-                guiControl = targetGuiControl,
+                browserRunId = request.runId,
+                browserSession = BrowserSessionRegistry.get(browserKey),
+                guiControl = guiRun,
                 imageBudgetProvider = {
                     io.github.mangi.eta.agent.media.ModelImageBudget.forProviderType(request.config.providerType)
                 },
@@ -349,6 +352,9 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
+            // 插件工具快照：一次 run 内冻结，避免中途装卸插件导致工具集漂移
+            val pluginTools = PluginRunSnapshot.load(appContext)
+            pluginToolExecutor = PluginToolExecutor(appContext, pluginTools)
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
@@ -358,6 +364,7 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
+                pluginTools = pluginTools,
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
@@ -489,6 +496,9 @@ internal class AgentRuntimeRunExecutor(
                     scheduledToolExecutor.executeManage(call)
                 } else if (call.name in ScheduledTaskToolCatalog.selfRunNames) {
                     scheduledToolExecutor.executeSelfRun(call)
+                } else if (pluginToolExecutor?.contains(call.name) == true) {
+                    pluginToolExecutor?.execute(call)
+                        ?: AgentModelClient.ToolResult("{\"ok\":false,\"code\":\"PLUGIN_EXECUTOR_UNAVAILABLE\"}")
                 } else if (scheduledRunContext != null &&
                     !scheduledRunContext.capabilities.guiTools &&
                     AgentToolRequirements.requiresGuiControl(call.name)
@@ -557,15 +567,8 @@ internal class AgentRuntimeRunExecutor(
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
-                extraSystemContext = extraSystemContext,
-                deviceProfile = deviceProfile,
+                extraSystemContext = scheduledRunContext?.buildSystemGuidance().orEmpty(),
                 toolFilter = scheduledToolFilter,
-                subagentsDigestProvider = {
-                    SubagentSessionStore.formatCompactionDigest(appContext, browserKey)
-                },
-                onForkHistoryProviderReady = { provider ->
-                    forkHistoryProviderRef.set(provider)
-                },
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
@@ -651,6 +654,7 @@ internal class AgentRuntimeRunExecutor(
             }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
+            runCatching { pluginToolExecutor?.close() }
             runCatching { guiRun?.close() }
             runCatching { browserBinding?.close() }
         }
@@ -749,12 +753,17 @@ internal class AgentRuntimeRunExecutor(
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
+            pluginTools: PluginRunSnapshot = PluginRunSnapshot.EMPTY,
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)
             if (includeImageGenTool) ImageGenToolCatalog.appendTo(tools)
+            // 插件管理工具常驻：没有它们模型既看不到已装插件，也无法提交安装
+            AgentPluginToolCatalog.appendTo(tools)
+            // 插件自注册工具随 run 冻结快照注入
+            pluginTools.appendModelTools(tools)
             if (includeCharacterMemoryTools) {
                 val temp = JSONArray().also(CharacterMemoryTools::appendSchemas)
                 for (index in 0 until temp.length()) {

@@ -148,7 +148,6 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.coui.CouiText
 import io.github.mangi.eta.ui.components.coui.CouiTextKind
-import io.github.mangi.eta.data.repository.GitHubAccount
 
 private object SettingsIconColors {
     val Blue = Color(0xFF4285F4)

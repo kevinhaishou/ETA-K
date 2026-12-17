@@ -10,7 +10,6 @@ import java.util.zip.GZIPInputStream
 import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechHttp
-
 /**
  * 豆包双向流式合成的二进制帧。头部 4 字节：版本/头长、消息类型/标志、序列化/压缩、保留；
  * 带事件标志时依次是事件号、会话 ID（连接级事件改为连接 ID）、负载长度与负载，全部大端。

@@ -8,9 +8,6 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.voice.audio.SpeechHttp
-import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
-import io.github.mangi.eta.agent.voice.audio.SpeechFailure
-import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
 internal suspend fun recognizeMimoSpeech(config: MimoAsrConfig, key: String, wav: ByteArray): String =
     mimoAsrTranscript(SpeechHttp.json(mimoAsrRequest(config, key, wav)))
 

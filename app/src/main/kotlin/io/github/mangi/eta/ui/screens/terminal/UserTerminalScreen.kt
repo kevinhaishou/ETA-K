@@ -28,10 +28,15 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ClipEntry
@@ -65,10 +71,18 @@ import io.github.mangi.eta.agent.terminal.isLinux
 import io.github.mangi.eta.ui.state.TerminalBlockUi
 import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
-import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.components.EtaTopLayer
 import io.github.mangi.eta.ui.components.ansiPlainText
 import io.github.mangi.eta.ui.components.ansiToAnnotatedString
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
+import io.github.mangi.eta.ui.components.coui.CouiMenu
+import io.github.mangi.eta.ui.components.coui.CouiMenuAnchor
+import io.github.mangi.eta.ui.components.coui.CouiMenuItem
+import io.github.mangi.eta.ui.components.coui.couiMenuAnchor
+import io.github.mangi.eta.ui.components.coui.rememberCouiMenuAnchor
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -80,8 +94,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import io.github.mangi.eta.ui.components.rememberSymbolVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import io.github.mangi.eta.ui.components.rememberSymbolVector
 import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Prohibit
@@ -91,6 +105,8 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 /**
  * 用户手动终端：块式输出（命令、输出、退出码），给人用；与 AI 工具调用的任务模型分开。
@@ -102,7 +118,7 @@ internal fun UserTerminalScreen(
     onOpenEnvironment: () -> Unit,
     onOpenConsole: (() -> Unit)? = null,
 ) {
-    val state by store.uiState.collectAsStateWithLifecycle()
+    val state by store.uiState.collectAsState()
     val input = remember { TextFieldState() }
     var showTasks by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
@@ -257,11 +273,14 @@ private fun CommandBlock(
     val colors = MiuixTheme.colorScheme
     val exitCode = block.exitCode
     val failed = exitCode != null && exitCode != 0
+    // Coui 长按菜单锚点：用于把菜单定位到当前命令块。
+    val anchor = rememberCouiMenuAnchor()
     Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned { blockBounds = it.boundsInWindow() }
+                .couiMenuAnchor(anchor)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -298,6 +317,7 @@ private fun CommandBlock(
         BlockMenu(
             show = showMenu,
             hasOutput = block.output.isNotEmpty(),
+            anchor = anchor,
             anchorBounds = blockBounds,
             onDismiss = { showMenu = false },
             onCopyCommand = { scope.launch { clipboard.setPlainText(block.command) } },
@@ -351,6 +371,7 @@ private suspend fun Clipboard.setPlainText(text: String) {
 private fun BlockMenu(
     show: Boolean,
     hasOutput: Boolean,
+    anchor: CouiMenuAnchor,
     anchorBounds: Rect,
     onDismiss: () -> Unit,
     onCopyCommand: () -> Unit,
@@ -360,20 +381,21 @@ private fun BlockMenu(
     val copyCommandText = stringResource(R.string.terminal_copy_command)
     val copyOutputText = stringResource(R.string.terminal_copy_output)
     val reinputText = stringResource(R.string.terminal_reinput)
-    val overlayBackdrop = currentGlassOverlayBackdrop()
-    TopLayer {
-        GlassPopup(
-            show = show,
-            onDismissRequest = onDismiss,
-            anchorBounds = anchorBounds,
-            backdrop = overlayBackdrop,
-        ) {
-            val copyIcon = rememberSymbolVector(MiuixIcons.Symbol.Copy)
-            GlassPopupItem(
-                text = copyCommandText,
-                icon = copyIcon,
-                onClick = {
-                    onDismiss()
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            val menuItems = remember(copyCommandText, copyOutputText, reinputText, hasOutput) {
+                listOf(
+                    CouiMenuItem(value = 0, text = copyCommandText),
+                    CouiMenuItem(value = 1, text = copyOutputText, enabled = hasOutput),
+                    CouiMenuItem(value = 2, text = reinputText),
+                )
+            }
+            CouiMenu(
+                expanded = show,
+                onDismissRequest = onDismiss,
+                items = menuItems,
+                onItemClick = { item ->
+                onDismiss()
                     onCopyCommand()
                 },
             )
@@ -395,6 +417,43 @@ private fun BlockMenu(
                 },
             )
         }
+        AppearanceUiStyle.MIUIX -> {
+            val overlayBackdrop = currentGlassOverlayBackdrop()
+            EtaTopLayer {
+                GlassPopup(
+                    show = show,
+                    onDismissRequest = onDismiss,
+                    anchorBounds = anchorBounds,
+                    backdrop = overlayBackdrop,
+                ) {
+                    GlassPopupItem(
+                        text = copyCommandText,
+                        icon = MiuixIcons.Symbol.Copy,
+                        onClick = {
+                            onDismiss()
+                            onCopyCommand()
+                        },
+                    )
+                    GlassPopupItem(
+                        text = copyOutputText,
+                        icon = MiuixIcons.Symbol.Copy,
+                        enabled = hasOutput,
+                        onClick = {
+                            onDismiss()
+                            onCopyOutput()
+                        },
+                    )
+                    GlassPopupItem(
+                        text = reinputText,
+                        icon = MiuixIcons.Symbol.Reply,
+                        onClick = {
+                            onDismiss()
+                            onReinput()
+                        },
+                    )
+                }
+            }
+            }
     }
 }
 

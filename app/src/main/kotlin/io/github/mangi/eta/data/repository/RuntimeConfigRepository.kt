@@ -319,10 +319,14 @@ internal object RuntimeConfigRepository {
         json.encodeToString(if (config.authMode == ProviderAuthModes.API_KEY) config else config.copy(apiKey = ""))
 
     fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
-        val systemPrompt = provider.systemPrompt.orEmpty().trim()
-        val effectiveProtocol = provider.effectiveProtocolFor(model)
-        val effectiveBaseUrl = provider.effectiveBaseUrlFor(model)
-        val sourceType = resolveSourceType(provider, effectiveProtocol, effectiveBaseUrl)
+        // 自定义系统提示词按「开关 + 注入方式（追加/优先/替换）」合成，见 CustomizationStore.composeSystemPrompt。
+        val builtinPrompt = provider.systemPrompt.orEmpty()
+        val systemPrompt = runCatching {
+            io.github.mangi.eta.customization.CustomizationStore.composeSystemPrompt(builtinPrompt)
+        }.getOrElse { builtinPrompt.trim() }
+        val sourceType = ProviderSourceRegistry.resolve(provider)
+        val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
+        val endpointMode = profile?.endpointMode ?: provider.endpointMode()
         val reasoningCapabilities = reasoningCapabilities(provider, model)
         return AgentModelClient.ModelConfig(
             providerId = provider.id,
@@ -344,17 +348,15 @@ internal object RuntimeConfigRepository {
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
-            openAiEndpointMode = if (effectiveProtocol.isOpenAi) effectiveProtocol.openAiEndpointMode else "",
-            geminiEndpointMode = if (effectiveProtocol.isGemini) {
-                effectiveProtocol.geminiEndpointMode
-            } else {
-                GeminiEndpointMode.AI_STUDIO
-            },
+            openAiEndpointMode = endpointMode,
+            geminiEndpointMode = (provider as? GeminiProviderSetting)?.endpointMode
+                ?.let(GeminiEndpointMode::normalize)
+                ?: GeminiEndpointMode.AI_STUDIO,
             vertexProject = (provider as? GeminiProviderSetting)?.vertexProject?.trim().orEmpty(),
             vertexLocation = (provider as? GeminiProviderSetting)?.vertexLocation?.trim()
                 ?.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION }
                 ?: GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
-            hostedWebSearchEnabled = provider.hostedWebSearchEnabled && effectiveProtocol.supportsHostedWebSearch,
+            hostedWebSearchEnabled = provider.hostedWebSearchEnabled,
             thinkingEnabled = reasoningCapabilities != null,
             reasoningEffort = reasoningCapabilities?.let { ReasoningEffort.DEFAULT }
                 ?: ReasoningEffort.OFF,
@@ -365,12 +367,8 @@ internal object RuntimeConfigRepository {
     }
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
-        val effectiveProtocol = provider.effectiveProtocolFor(model)
-        if (effectiveProtocol.isGemini) {
-            if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
-            if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
-                return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
-            }
+        if (provider is GeminiProviderSetting) {
+            if (provider.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             return GeminiModelCapabilities.resolveReasoning(model)
         }
         val effectiveBaseUrl = provider.effectiveBaseUrlFor(model)

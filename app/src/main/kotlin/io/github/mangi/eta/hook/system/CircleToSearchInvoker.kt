@@ -3,7 +3,6 @@ package io.github.mangi.eta.hook.system
 import io.github.mangi.eta.hook.support.HookSupport
 import io.github.mangi.eta.core.ModuleConfig
 import io.github.mangi.eta.core.ModuleLogger
-
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder

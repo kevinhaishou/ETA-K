@@ -12,7 +12,6 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechHttp
-
 internal object DoubaoAsrCodec {
     data class Result(val body: JSONObject, val final: Boolean)
 

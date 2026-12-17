@@ -26,6 +26,11 @@ class AgentBrowserActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         val session = BrowserSessionRegistry.get(sessionKey)
+        // 插件登录入口：把初始地址交给 Screen，由 WebView 挂载完成后再导航。
+        // 不能在这里直接 navigate —— attachTo 会 interruptCurrentAction(force=true)
+        // 把进行中的导航取消掉（实测返回 CANCELLED 并停在空白页）。
+        val initialUrl = intent.getStringExtra(EXTRA_INITIAL_URL)?.trim()?.takeIf { it.isNotEmpty() }
+        val desktopMode = intent.getBooleanExtra(EXTRA_DESKTOP_MODE, false)
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
             setContent {
@@ -45,18 +50,46 @@ class AgentBrowserActivity : ComponentActivity() {
                         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                     },
                 ) {
-                    AgentBrowserScreen(session = session, onBack = ::finish)
+                    AgentBrowserScreen(
+                        session = session,
+                        onBack = ::finish,
+                        initialUrl = initialUrl,
+                        desktopMode = desktopMode,
+                    )
                 }
             }
         }
     }
 
     companion object {
-        private const val EXTRA_SESSION_KEY = "io.github.mangi.eta.extra.BROWSER_SESSION_KEY"
+        internal const val EXTRA_SESSION_KEY = "io.github.kevinhaishou.etak.extra.BROWSER_SESSION_KEY"
+
+        internal const val EXTRA_INITIAL_URL = "io.github.kevinhaishou.etak.extra.INITIAL_URL"
+
+        internal const val EXTRA_DESKTOP_MODE = "io.github.kevinhaishou.etak.extra.DESKTOP_MODE"
 
         fun createIntent(context: Context, sessionKey: String): Intent {
             require(sessionKey.isNotBlank())
             return Intent(context, AgentBrowserActivity::class.java).putExtra(EXTRA_SESSION_KEY, sessionKey)
+        }
+
+        /**
+         * 打开内置浏览器并直接进入登录页。
+         *
+         * 连接器的登录态来自 CookieManager，必须先由用户在本入口完成真实登录，
+         * 插件才能按 manifest 白名单域名取到 Cookie。
+         */
+        fun createLoginIntent(
+            context: Context,
+            sessionKey: String,
+            initialUrl: String,
+            desktopMode: Boolean = false,
+        ): Intent {
+            require(sessionKey.isNotBlank())
+            require(initialUrl.isNotBlank())
+            return createIntent(context, sessionKey)
+                .putExtra(EXTRA_INITIAL_URL, initialUrl)
+                .putExtra(EXTRA_DESKTOP_MODE, desktopMode)
         }
     }
 }
