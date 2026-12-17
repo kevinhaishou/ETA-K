@@ -835,46 +835,29 @@ private fun SubagentProfileDetailContent(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                SwitchPreference(
-                    title = stringResource(R.string.subagent_settings_enable),
-                    checked = subagentEnabled,
-                    enabled = agentPrefs != null,
-                    onCheckedChange = onToggleSubagent,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.subagent_settings_model),
-                    summary = modelSummary,
-                    enabled = subagentEnabled,
-                    onClick = { showModelSheet = true },
-                )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.subagent_settings_reasoning),
-                        items = effortLabels,
-                        selectedIndex = selectedEffortIndex,
-                        backdrop = currentGlassOverlayBackdrop(),
-                        enabled = subagentEnabled,
-                        onSelectedIndexChange = { index ->
-                            val chosen = effortOptions.getOrNull(index)
-                            scope.launch {
-                                RuntimeConfigRepository.setSubagentSettings(
-                                    subagentSettings.copy(reasoningEffort = chosen?.wireValue),
-                                )
-                            }
-                        },
-                    )
+            ) {
+                profile.toolHighlights.forEach { toolName ->
+                    Box(
+                        modifier = Modifier
+                            .squircleSurface(
+                                color = MiuixTheme.colorScheme.surfaceContainer,
+                                cornerRadius = 8.dp,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = toolName,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
         }
-
-        item(key = "limits_group") {
-            val dropdownBackdrop = currentGlassOverlayBackdrop()
-            SmallTitle(stringResource(R.string.subagent_settings_group_limits))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+        if (onEdit != null || onDelete != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (onDelete != null) {
                     if (uiStyle == AppearanceUiStyle.COUI) {
@@ -912,8 +895,7 @@ private fun SubagentProfileDetailContent(
                         )
                     }
                 }
-                }
-            FooterHint(text = stringResource(R.string.subagent_settings_footer_hint))
+            }
         }
     }
 }
