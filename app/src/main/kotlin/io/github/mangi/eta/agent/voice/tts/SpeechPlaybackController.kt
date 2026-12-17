@@ -35,6 +35,7 @@ import io.github.mangi.eta.agent.voice.audio.SpeechSegmentFade
 import io.github.mangi.eta.agent.voice.audio.speechFailure
 import io.github.mangi.eta.agent.voice.audio.validateSpeechSettings
 import io.github.mangi.eta.agent.voice.tts.SpeechPlaybackController
+import io.github.mangi.eta.agent.voice.SystemTtsPlayer
 internal data class SpeechPlaybackState(
     val messageId: String? = null,
     val loading: Boolean = false,

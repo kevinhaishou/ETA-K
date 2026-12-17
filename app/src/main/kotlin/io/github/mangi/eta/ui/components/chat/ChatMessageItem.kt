@@ -165,6 +165,7 @@ import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.ui.components.rememberQuoteSelectionState
 
 private val chatImageBitmapCache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap): Int =

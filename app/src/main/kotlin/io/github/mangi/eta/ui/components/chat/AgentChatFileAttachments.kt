@@ -112,6 +112,7 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.ui.components.EtaTopLayer
 
 internal val ChatInputPopupMargin = 8.dp
 internal val ChatInputActionSize = 40.dp

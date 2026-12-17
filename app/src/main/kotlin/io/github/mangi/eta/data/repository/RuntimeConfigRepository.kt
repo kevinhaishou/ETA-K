@@ -30,6 +30,7 @@ import io.github.mangi.eta.data.provider.effectiveProtocolFor
 import io.github.libxposed.service.XposedService
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import io.github.mangi.eta.data.provider.effectiveProtocol
 
 internal object RuntimeConfigRepository {
     private val json = Json {

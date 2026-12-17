@@ -29,6 +29,8 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequestHeaders
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AuthorizedProviderHttp
+import io.github.mangi.eta.agent.model.provider.ProviderResponse
 
 internal object OpenAiResponsesStream {
     private const val MAX_ERROR_CHARS = 600
