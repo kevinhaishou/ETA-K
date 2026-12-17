@@ -3,6 +3,8 @@ package io.github.mangi.eta.agent.model.provider.gemini
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsBudget
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsPayload
 import io.github.mangi.eta.core.AppStrings
 import java.io.InputStream
 import kotlinx.serialization.json.Json
@@ -50,7 +52,7 @@ internal class GeminiInteractionsStream(
     private var assistant: AgentMessage.Assistant? = null
     private var receivedChars = 0L
 
-    fun read(stream: InputStream, controller: AgentRunController): AgentMessage.Assistant {
+    fun read(stream: InputStream, controller: AgentRunController): JSONObject {
         readProviderSse(stream, controller, onEvent = ::accept)
         return assistant ?: throw AgentModelFailure.incompleteStream(
             AppStrings.get(R.string.provider_err_gemini_incomplete, "Gemini 响应提前结束，未收到完整终态。"),
@@ -248,6 +250,7 @@ internal class GeminiInteractionsStream(
         if (!usage.isEmpty) onEvent(ProviderEvent.Usage(usage))
         if (status == "incomplete" || status == "budget_exceeded") {
             // 明确的预算终态不能作为成功回答，也不能按网络中断重试或执行已生成的工具调用。
+            emitSuggestions(JSONObject())
             throw AgentModelFailure(
                 "MODEL_OUTPUT_LIMIT",
                 false,
@@ -399,6 +402,10 @@ internal class GeminiInteractionsStream(
             "GEMINI_UNSUPPORTED_OUTPUT" -> AppStrings.get(
                 R.string.provider_err_gemini_unsupported_output,
                 "Gemini 返回了当前不支持的输出类型。",
+            )
+            "GEMINI_SEARCH_SUGGESTIONS_LIMIT" -> AppStrings.get(
+                R.string.provider_err_gemini_search_suggestions_limit,
+                "Gemini 搜索建议超过展示容量限制。",
             )
             else -> AppStrings.get(
                 R.string.provider_err_gemini_stream_invalid,

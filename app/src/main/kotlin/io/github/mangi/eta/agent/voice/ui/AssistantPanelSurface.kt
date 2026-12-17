@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape as CouiCapsuleShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -59,6 +60,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiPressMotion
+import io.github.mangi.eta.ui.components.coui.couiButtonFeedback
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.pow
@@ -69,7 +75,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
-
+import io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase
 @Immutable
 internal data class EtaVoicePanelColors(
     val dark: Boolean,
@@ -95,9 +101,22 @@ internal data class EtaVoicePanelColors(
 
 @Composable
 internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
-    val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val accent = MiuixTheme.colorScheme.primary
-    val destructive = MiuixTheme.colorScheme.error
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
+    val dark = if (isCoui) {
+        CouiTheme.isDark
+    } else {
+        MiuixTheme.colorScheme.background.luminance() < 0.5f
+    }
+    val accent = if (isCoui) {
+        CouiTheme.colorScheme.primary
+    } else {
+        MiuixTheme.colorScheme.primary
+    }
+    val destructive = if (isCoui) {
+        CouiTheme.colorScheme.error
+    } else {
+        MiuixTheme.colorScheme.error
+    }
     return remember(dark, accent, destructive) {
         if (dark) {
             EtaVoicePanelColors(
@@ -423,8 +442,7 @@ internal fun Modifier.assistantCapsule(
     highlightColor: Color = Color.Unspecified,
     interactive: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
-    pressMotion: AssistantPressMotion? = null,
-): Modifier {
+    pressMotion: CouiPressMotion? = null,): Modifier {
     val shadow = when (elevation) {
         AssistantCapsuleElevation.Composer -> Shadow(
             radius = if (dark) 12.dp else 20.dp,
@@ -439,14 +457,14 @@ internal fun Modifier.assistantCapsule(
         AssistantCapsuleElevation.InlineControl -> null
     }
     val feedback = if (interactive && interactionSource != null) {
-        Modifier.assistantButtonFeedback(dark, interactionSource, enabled = true)
+        Modifier.couiButtonFeedback(dark, interactionSource, enabled = true)
     } else {
         Modifier
     }
     val shadowContext = LocalGraphicsContext.current.shadowContext
     val shadowPainter = remember(shadowContext, shadow) {
-        shadow?.let { shadowContext.createDropShadowPainter(CircleShape, it) }
-    }
+        shadow?.let { shadowContext.createDropShadowPainter(CouiCapsuleShape, it) }
+        }
     return this
         .then(if (pressMotion == null) Modifier else Modifier.graphicsLayer {
             scaleX = pressMotion.scale.value
@@ -456,7 +474,7 @@ internal fun Modifier.assistantCapsule(
             if (shadowPainter != null && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
                 with(shadowPainter) { draw(size) }
             }
-            val outline = CircleShape.createOutline(size, layoutDirection, this)
+            val outline = CouiCapsuleShape.createOutline(size, layoutDirection, this)
             drawOutline(outline, surfaceColor)
             if (strokeColor.alpha > 0f) {
                 drawOutline(outline, strokeColor, style = Stroke(width = 0.75.dp.toPx()))
@@ -469,7 +487,7 @@ internal fun Modifier.assistantCapsule(
                 )
             }
         }
-        .clip(CircleShape)
+        .clip(CouiCapsuleShape)
         .then(feedback)
 }
 

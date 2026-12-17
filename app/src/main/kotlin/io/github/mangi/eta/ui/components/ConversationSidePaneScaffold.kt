@@ -56,6 +56,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.pane.conversationPaneMotion
+import io.github.mangi.eta.ui.components.pane.conversationPaneSettledValues
 
 private object ConversationPaneMetrics {
     val PaneMaxWidth = 340.dp

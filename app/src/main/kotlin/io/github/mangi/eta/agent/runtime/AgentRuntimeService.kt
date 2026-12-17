@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -26,6 +28,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
@@ -53,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentRunArchiveStore
 import io.github.mangi.eta.agent.runtime.archive.AgentRuntimeResultStore
@@ -61,6 +65,19 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeImageTransfer
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.agent.runtime.ipc.AgentWireText
+import android.view.WindowManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.window.OnBackInvokedDispatcher
+import android.window.OnBackInvokedCallback
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.setViewTreeLifecycleOwner
 
 /**
  * 模块进程内的通用 Agent Runtime。
@@ -1100,8 +1117,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         val activeRuns = runs.all().filterNot { it.session.isTerminal }
         val visibleRuns = activeRuns.filterNot { isSilentScheduledRun(it.request) }
         val owner = activeRuns.firstOrNull { it.runId == guiState.ownerRunId }
-        val promotableBackgroundRun = visibleRuns.firstOrNull { !it.hasUsedGuiOverlay && !it.isEnding }
-        val targetRun = owner ?: promotableBackgroundRun ?: visibleRuns.firstOrNull() ?: activeRuns.firstOrNull()
+        val targetRun = owner ?: visibleRuns.firstOrNull() ?: activeRuns.firstOrNull()
         val allActiveRunsSilent = activeRuns.isNotEmpty() && visibleRuns.isEmpty() && owner == null
         val status = if (owner != null && guiState.userPaused) {
             AgentOverlayStatus.Paused
@@ -1133,27 +1149,18 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             archivedSource = archive?.first.orEmpty(),
             archivedKey = archive?.second.orEmpty(),
             startedAtEpochMs = targetRun?.startedAtEpochMs ?: 0L,
-            taskTitle = targetRun?.request?.let(::executionTaskTitle).orEmpty(),
             suppressLiveUpdate = suppressLiveUpdate,
         )
     }
 
-    /** 定时任务用任务名；普通对话用本轮提问摘要；压缩与重写等内部操作没有用户任务可展示。 */
-    private fun executionTaskTitle(request: AgentRuntimeWire.RunRequest): String {
-        scheduledRunContext(request)?.let { return executionTaskSummary(it.taskName) }
-        if (request.operation != AgentRuntimeWire.OP_CHAT) return ""
-        return executionTaskSummary(request.prompt)
-    }
-
-    private fun isSilentScheduledRun(request: AgentRuntimeWire.RunRequest): Boolean =
-        scheduledRunContext(request)?.showRunningNotification == false
-
-    private fun scheduledRunContext(request: AgentRuntimeWire.RunRequest): ScheduledTaskRunContext? {
-        val handoff = request.handoff ?: return null
-        if (handoff.source != AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE) return null
-        return AgentExternalArchivePayload.from(handoff.payload)
+    private fun isSilentScheduledRun(request: AgentRuntimeWire.RunRequest): Boolean {
+        val handoff = request.handoff ?: return false
+        if (handoff.source != AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE) return false
+        val scheduled = AgentExternalArchivePayload.from(handoff.payload)
             ?.adapterPayload
             ?.let(ScheduledTaskRunContext::fromAdapterPayload)
+            ?: return false
+        return !scheduled.showRunningNotification
     }
 
     @SuppressLint("WakelockTimeout")
@@ -1177,6 +1184,21 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
     }
 
+
+
+
+
+
+
+
+    /**
+     * 结果卡片是任务结束后的停留界面，系统返回应先关闭它，而不是退回底下的应用。
+     * 窗口需可获焦才能收到返回；卡片外仍是 FLAG_NOT_TOUCH_MODAL，触摸照常穿透到下层。
+     */
+    /**
+     * 回到 Eta 本体并定位到本次任务的会话。卡片窗口可见时属于前台可见的用户操作，
+     * 允许从服务启动 Activity；启动失败时保留卡片，不让用户丢失结果。
+     */
     private fun openEtaFromResult(run: RuntimeRunRegistry.Run?) {
         val handoff = run?.request?.handoff
         val conversationId = handoff
@@ -1221,6 +1243,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         if (run != null && displayedRun === run && lastGuiOwnerRunId == run.runId &&
             guiControl.state.value.ownerRunId == null && !guiControl.state.value.userPaused) dismissAndStop()
     }
+
+
+
+
+
+
+
 
     private fun enterFinalState(finalState: AgentOverlayState) {
         overlayHost.overlayState = finalState
@@ -1306,13 +1335,22 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             instance.mainHandler.post { instance.handleEtaUiVisibilityChanged() }
         }
 
-        private const val ACTION_KEEP_ALIVE = "io.github.mangi.eta.agent.runtime.KEEP_ALIVE"
+        private const val ACTION_KEEP_ALIVE = "io.github.kevinhaishou.etak.agent.runtime.KEEP_ALIVE"
         private const val WAKE_LOCK_TAG = "Eta:AgentRun"
         private const val LEGACY_STOPPED_ERROR = "已停止"
         private const val SYNTHETIC_STOPPED_ERROR = "eta_status:stopped"
         private const val HIDE_DELAY_MS = 2_500L
         private const val RESULT_REVIEW_DELAY_MS = 120_000L
         private const val RESULT_OPEN_REQUEST_CODE = 1108
+        private const val CAPSULE_WINDOW_WIDTH_DP = 272
+        private const val CAPSULE_STAGE_WINDOW_WIDTH_DP = 324
+        private const val CAPSULE_COLLAPSED_HEIGHT_DP = 68
+        private const val CAPSULE_CONTROLS_HEIGHT_DP = 124
+        private const val CAPSULE_STAGE_HEIGHT_DP = 524
+        private const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 260
+        /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
+        private const val CAPSULE_CLEARANCE_SLOP_DP = 8
+        private const val FALLBACK_SCREEN_CORNER_DP = 28
         private const val MAX_ARCHIVED_USER_IMAGE_PREVIEWS = 4
     }
 

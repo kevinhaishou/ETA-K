@@ -8,6 +8,8 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
+import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
+import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 
 /**
  * 系统离线 TTS：直接调用本机语音引擎播报，不经过云端合成，也不上传文本。

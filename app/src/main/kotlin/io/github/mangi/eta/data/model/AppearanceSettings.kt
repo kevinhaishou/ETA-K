@@ -15,17 +15,54 @@ fun normalizeAppearanceDensityScale(value: Float): Float {
 
 @Serializable
 data class AppearanceSettings(
+    val uiStyle: AppearanceUiStyle = AppearanceUiStyle.Default,
     val themeMode: AppearanceThemeMode = AppearanceThemeMode.SYSTEM,
     val monetEnabled: Boolean = false,
     val paletteStyle: AppearancePaletteStyle = AppearancePaletteStyle.TONAL_SPOT,
     val accentColor: AppearanceAccentColor = AppearanceAccentColor.SYSTEM,
     val pureBlackEnabled: Boolean = false,
+    val blurEnabled: Boolean = true,
     val progressiveBlurEnabled: Boolean = true,
+    val topBarBlurStyle: AppearanceTopBarBlurStyle = AppearanceTopBarBlurStyle.GAUSSIAN,
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
+    val interfaceScale: Float = DEFAULT_INTERFACE_SCALE,
     val densityScale: Float = DEFAULT_APPEARANCE_DENSITY_SCALE,
-)
+) {
+    fun normalized(): AppearanceSettings = copy(
+        interfaceScale = normalizeInterfaceScale(interfaceScale),
+        densityScale = normalizeAppearanceDensityScale(densityScale),
+    )
+}
 
+const val MIN_INTERFACE_SCALE = 0.8f
+const val MAX_INTERFACE_SCALE = 1.1f
+const val DEFAULT_INTERFACE_SCALE = 1f
+
+fun normalizeInterfaceScale(value: Float): Float =
+    if (value.isFinite()) {
+        value.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE)
+    } else {
+        DEFAULT_INTERFACE_SCALE
+    }
+
+@Serializable
+enum class AppearanceUiStyle(val persistedValue: String) {
+    COUI("coui"),
+    MIUIX("miuix");
+
+    val isCoui: Boolean
+        get() = this == COUI
+
+    companion object {
+        val Default = MIUIX
+        // 仅在需要让已有用户重新采用默认样式时递增。
+        internal const val DEFAULT_REVISION = 1
+
+        fun fromPersistedValue(value: String?): AppearanceUiStyle =
+            entries.firstOrNull { it.persistedValue == value } ?: Default
+    }
+}
 @Serializable
 enum class AppearanceThemeMode(val persistedValue: String) {
     SYSTEM("system"),
@@ -72,5 +109,16 @@ enum class AppearanceAccentColor(val persistedValue: String) {
     companion object {
         fun fromPersistedValue(value: String?): AppearanceAccentColor =
             entries.firstOrNull { it.persistedValue == value } ?: SYSTEM
+    }
+}
+
+@Serializable
+enum class AppearanceTopBarBlurStyle(val persistedValue: String) {
+    GAUSSIAN("gaussian"),
+    PROGRESSIVE("progressive");
+
+    companion object {
+        fun fromPersistedValue(value: String?): AppearanceTopBarBlurStyle =
+            entries.firstOrNull { it.persistedValue == value } ?: GAUSSIAN
     }
 }

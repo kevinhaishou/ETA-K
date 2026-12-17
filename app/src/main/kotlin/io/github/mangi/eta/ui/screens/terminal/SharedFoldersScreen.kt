@@ -23,6 +23,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,9 +55,19 @@ import io.github.mangi.eta.agent.terminal.runOneShotShell
 import io.github.mangi.eta.agent.terminal.shellQuote
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.EtaMonospace
-import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
+import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceFooter
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
+import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,6 +87,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun SharedFoldersScreen(
@@ -166,135 +183,252 @@ internal fun SharedFoldersScreen(
         }
     }
 
-    ScaffoldPage(
-        title = stringResource(R.string.shared_folders_title),
-        onBack = onBack,
-        overlay = {
-            SharedFolderPickerDialog(
-                show = showPicker,
-                session = pickerSession,
-                context = context,
-                supervisor = shellSupervisor,
-                existing = mounts,
-                extraForbiddenRoots = rootfsPaths,
-                onDismiss = { showPicker = false },
-                onConfirm = onConfirmPicker,
-            )
-            GlassDialog(
-                show = removeTarget != null,
-                backdrop = currentGlassOverlayBackdrop(),
-                title = stringResource(R.string.shared_folders_remove_title),
-                summary = activeRemoveTarget?.let { target ->
-                    stringResource(R.string.shared_folders_remove_message, target.name, target.sourcePath)
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            val pageColors = CouiPageDefaults.themeColors()
+
+            CouiScaffoldPage(
+                title = stringResource(R.string.shared_folders_title),
+                onBack = onBack,
+                overlay = {
+                    SharedFolderPickerDialog(
+                        show = showPicker,
+                        session = pickerSession,
+                        context = context,
+                        supervisor = shellSupervisor,
+                        existing = mounts,
+                        extraForbiddenRoots = rootfsPaths,
+                        onDismiss = { showPicker = false },
+                        onConfirm = onConfirmPicker,
+                    )
+                    val activeRemove = removeTarget ?: retainedRemoveTarget
+                    CouiConfirmDialog(
+                        visible = removeTarget != null,
+                        title = stringResource(R.string.shared_folders_remove_title),
+                        message = activeRemove?.let { target ->
+                            stringResource(R.string.shared_folders_remove_message, target.name, target.sourcePath)
+                        },
+                        confirmText = stringResource(R.string.action_delete),
+                        confirmEnabled = activeRemove != null,
+                        destructive = true,
+                        onConfirm = { activeRemove?.let(onConfirmRemove) },
+                        onDismissRequest = { removeTarget = null },
+                        onDismissFinished = { if (removeTarget == null) retainedRemoveTarget = null },
+                    )
                 },
-                onDismissRequest = { removeTarget = null },
-                onDismissFinished = { if (removeTarget == null) retainedRemoveTarget = null },
             ) {
-                DialogActions(
-                    confirmText = stringResource(R.string.action_delete),
-                    destructive = true,
-                    confirmEnabled = activeRemoveTarget != null,
-                    onCancel = { removeTarget = null },
-                    onConfirm = { activeRemoveTarget?.let(onConfirmRemove) },
-                )
-            }
-        },
-    ) {
-        item(key = "mounts-card") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 8.dp, bottom = 12.dp),
-            ) {
-                if (mounts.isEmpty()) {
-                    BasicComponent(
-                        title = stringResource(R.string.shared_folders_empty),
-                        summary = stringResource(R.string.shared_folders_entry_summary),
-                    )
-                }
-                mounts.forEach { mount ->
-                    val missing = sourceExists[mount.sourcePath] == false
-                    BasicComponent(
-                        title = mount.name,
-                        summary = buildString {
-                            append(mount.sourcePath)
-                            append("\n")
-                            append(
-                                context.getString(
-                                    R.string.shared_folders_mount_point,
-                                    "${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${mount.name}",
-                                ),
+                CouiPreferenceGroup {
+                    if (mounts.isEmpty()) {
+                        item {
+                            CouiPreference(
+                                title = stringResource(R.string.shared_folders_empty),
+                                summary = stringResource(R.string.shared_folders_entry_summary),
+                                showChevron = false,
                             )
-                            if (missing) {
-                                append(" · ")
-                                append(context.getString(R.string.shared_folders_source_missing))
-                            }
-                        },
-                        summaryColor = BasicComponentDefaults.summaryColor(
-                            color = if (missing) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        ),
-                        endActions = {
-                            IconButton(onClick = { removeTarget = mount }) {
-                                Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
-                                    contentDescription = stringResource(R.string.action_delete),
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
-                            }
-                        },
-                    )
-                }
-                BasicComponent(
-                    title = stringResource(R.string.shared_folders_add),
-                    titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
-                    startAction = {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 8.dp),
+                        }
+                    }
+                    mounts.forEach { mount ->
+                        val missing = sourceExists[mount.sourcePath] == false
+                        item {
+                            CouiPreference(
+                                title = mount.name,
+                                summary = buildString {
+                                    append(mount.sourcePath)
+                                    append("\n")
+                                    append(
+                                        context.getString(
+                                            R.string.shared_folders_mount_point,
+                                            "${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${mount.name}",
+                                        ),
+                                    )
+                                    if (missing) {
+                                        append(" · ")
+                                        append(context.getString(R.string.shared_folders_source_missing))
+                                    }
+                                },
+                                summaryColor = if (missing) CouiTheme.colorScheme.error else Color.Unspecified,
+                                showChevron = false,
+                                trailing = {
+                                    IconButton(onClick = { removeTarget = mount }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    item {
+                        CouiPreference(
+                            title = stringResource(R.string.shared_folders_add),
+                            titleColor = pageColors.accent,
+                            showChevron = false,
+                            onClick = onAddMountClick,
                         )
-                    },
-                    onClick = onAddMountClick,
-                )
+                    }
+                }
+
+                notice?.let { message ->
+                    CouiPreferenceGroup {
+                        item {
+                            CouiPreference(
+                                title = message,
+                                titleColor = CouiTheme.colorScheme.error,
+                                showChevron = false,
+                                trailing = {
+                                    IconButton(onClick = { notice = null }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.action_close),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                CouiPreferenceFooter(text = stringResource(R.string.shared_folders_footer))
+                CouiPageBottomSpacer()
             }
         }
-        notice?.let { message ->
-            item(key = "notice-card") {
-                Card(
-                    modifier = Modifier
-                        .animateItem()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    BasicComponent(
-                        title = message,
-                        titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
-                        endActions = {
-                            IconButton(onClick = { notice = null }) {
-                                Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                                    contentDescription = stringResource(R.string.action_close),
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
-                            }
+
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.shared_folders_title),
+                onBack = onBack,
+                overlay = {
+                    SharedFolderPickerDialog(
+                        show = showPicker,
+                        session = pickerSession,
+                        context = context,
+                        supervisor = shellSupervisor,
+                        existing = mounts,
+                        extraForbiddenRoots = rootfsPaths,
+                        onDismiss = { showPicker = false },
+                        onConfirm = onConfirmPicker,
+                    )
+                    GlassDialog(
+                        show = removeTarget != null,
+                        backdrop = currentGlassOverlayBackdrop(),
+                        title = stringResource(R.string.shared_folders_remove_title),
+                        summary = activeRemoveTarget?.let { target ->
+                            stringResource(R.string.shared_folders_remove_message, target.name, target.sourcePath)
                         },
+                        onDismissRequest = { removeTarget = null },
+                        onDismissFinished = { if (removeTarget == null) retainedRemoveTarget = null },
+                    ) {
+                        DialogActions(
+                            confirmText = stringResource(R.string.action_delete),
+                            destructive = true,
+                            confirmEnabled = activeRemoveTarget != null,
+                            onCancel = { removeTarget = null },
+                            onConfirm = { activeRemoveTarget?.let(onConfirmRemove) },
+                        )
+                    }
+                },
+            ) {
+                item(key = "mounts-card") {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 8.dp, bottom = 12.dp),
+                    ) {
+                        if (mounts.isEmpty()) {
+                            BasicComponent(
+                                title = stringResource(R.string.shared_folders_empty),
+                                summary = stringResource(R.string.shared_folders_entry_summary),
+                            )
+                        }
+                        mounts.forEach { mount ->
+                            val missing = sourceExists[mount.sourcePath] == false
+                            BasicComponent(
+                                title = mount.name,
+                                summary = buildString {
+                                    append(mount.sourcePath)
+                                    append("\n")
+                                    append(
+                                        context.getString(
+                                            R.string.shared_folders_mount_point,
+                                            "${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${mount.name}",
+                                        ),
+                                    )
+                                    if (missing) {
+                                        append(" · ")
+                                        append(context.getString(R.string.shared_folders_source_missing))
+                                    }
+                                },
+                                summaryColor = BasicComponentDefaults.summaryColor(
+                                    color = if (missing) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                ),
+                                endActions = {
+                                    IconButton(onClick = { removeTarget = mount }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        BasicComponent(
+                            title = stringResource(R.string.shared_folders_add),
+                            titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
+                            startAction = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                )
+                            },
+                            onClick = onAddMountClick,
+                        )
+                    }
+                }
+                notice?.let { message ->
+                    item(key = "notice-card") {
+                        Card(
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 12.dp),
+                        ) {
+                            BasicComponent(
+                                title = message,
+                                titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
+                                endActions = {
+                                    IconButton(onClick = { notice = null }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.action_close),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "footer-note") {
+                    Text(
+                        text = stringResource(R.string.shared_folders_footer),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.animateItem().padding(horizontal = 28.dp),
                     )
                 }
             }
         }
-        item(key = "footer-note") {
-            Text(
-                text = stringResource(R.string.shared_folders_footer),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.animateItem().padding(horizontal = 28.dp),
-            )
-        }
-    }
-}
+    }}
 
 @Composable
 private fun SharedFolderPickerDialog(
@@ -307,13 +441,9 @@ private fun SharedFolderPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (sourcePath: String, name: String) -> Unit,
 ) {
-    GlassDialog(
-        show = show,
-        backdrop = currentGlassOverlayBackdrop(),
-        title = stringResource(R.string.shared_folders_picker_title),
-        onDismissRequest = onDismiss,
-    ) {
-        key(session) {
+    val uiStyle = LocalUiStyle.current
+    val dialogBody: @Composable () -> Unit = {
+    key(session) {
             SharedFolderPickerBody(
                 show = show,
                 context = context,
@@ -325,7 +455,21 @@ private fun SharedFolderPickerDialog(
             )
         }
     }
-}
+    when (uiStyle) {
+        AppearanceUiStyle.COUI -> {
+            dialogBody()
+        }
+        AppearanceUiStyle.MIUIX -> {
+            GlassDialog(
+                show = show,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.shared_folders_picker_title),
+                onDismissRequest = onDismiss,
+            ) {
+                dialogBody()
+            }
+        }
+    }}
 
 @Composable
 private fun SharedFolderPickerBody(
@@ -414,16 +558,26 @@ private fun SharedFolderPickerBody(
             onConfirm(path, nameInput.trim())
         }
     }
-
-    Column {
-        GlassTextField(
-            state = pathInputState,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            label = stringResource(R.string.shared_folders_path_label),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            onKeyboardAction = { navigateTo(pathInputState.text.toString()) },
-            modifier = Modifier.fillMaxWidth(),
-        )
+    val uiStyle = LocalUiStyle.current
+    val bodyContent: @Composable () -> Unit = {
+        if (uiStyle == AppearanceUiStyle.COUI) {
+            CouiTextField(
+                state = pathInputState,
+                label = stringResource(R.string.shared_folders_path_label),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                onKeyboardAction = { navigateTo(pathInputState.text.toString()) },
+            )
+        } else {
+            GlassTextField(
+                state = pathInputState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = stringResource(R.string.shared_folders_path_label),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                onKeyboardAction = { navigateTo(pathInputState.text.toString()) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (browseError != null) {
             Text(
                 text = browseError.orEmpty(),
@@ -479,14 +633,23 @@ private fun SharedFolderPickerBody(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(top = 8.dp),
         )
-        GlassTextField(
-            lineLimits = TextFieldLineLimits.SingleLine,
-            state = nameState,
-            label = stringResource(R.string.shared_folders_name_label),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-        )
+        if (uiStyle == AppearanceUiStyle.COUI) {
+            CouiTextField(
+                state = nameState,
+                label = stringResource(R.string.shared_folders_name_label),
+                singleLine = true,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        } else {
+            GlassTextField(
+                lineLimits = TextFieldLineLimits.SingleLine,
+                state = nameState,
+                label = stringResource(R.string.shared_folders_name_label),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+        }
         formError?.let { error ->
             Text(
                 text = error,
@@ -501,6 +664,30 @@ private fun SharedFolderPickerBody(
             onConfirm = onValidateAndConfirm,
             modifier = Modifier.padding(top = 12.dp),
         )
+    }
+
+    if (uiStyle == AppearanceUiStyle.COUI) {
+        CouiConfirmDialog(
+            visible = show,
+            title = stringResource(R.string.shared_folders_picker_title),
+            message = null,
+            confirmText = stringResource(R.string.shared_folders_add),
+            scrollableContent = false,
+            onConfirm = onValidateAndConfirm,
+            onDismissRequest = onDismiss,
+        ) {
+            bodyContent()
+        }
+    } else {
+        Column {
+            bodyContent()
+            DialogActions(
+                confirmText = stringResource(R.string.shared_folders_add),
+                onCancel = onDismiss,
+                onConfirm = onValidateAndConfirm,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 

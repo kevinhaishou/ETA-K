@@ -20,6 +20,25 @@ private const val USER_SOURCE = USER_SKILL_SOURCE
 private const val INSTALL_STATE_INSTALLED = "installed"
 private const val INSTALL_STATE_REMOVED_BUILTIN = "removed_builtin"
 
+/**
+ * 内置技能默认启用策略。
+ *
+ * 全部内置技能默认启用：用户要求一次装齐、直接可用，不在安装后再逐个打开。
+ * 代价是技能索引会整段进入系统提示（70 条约上万字符），这是明确的取舍；
+ * 不需要的技能可以在技能管理页单独关闭。
+ */
+private fun builtinDefaultEnabled(@Suppress("UNUSED_PARAMETER") skillId: String): Boolean = true
+
+/**
+ * 存量迁移版本。
+ *
+ * 早期版本只默认启用 11 个通用技能，其余在注册表里是 enabled=false；
+ * 改默认值对已注册项无效（seedMissingBuiltins 会跳过已存在项），
+ * 因此升到该版本时统一翻成启用一次。用户后续手动关闭不会被再次覆盖。
+ */
+private const val BUILTIN_ENABLE_ALL_MIGRATION = 1
+private const val KEY_BUILTIN_MIGRATION = "builtin_enable_all_migration"
+
 internal fun isSafeBuiltinSkillInstallation(targetDir: File): Boolean {
     val skillFile = File(targetDir, "SKILL.md")
     return !Files.isSymbolicLink(targetDir.toPath()) &&
@@ -111,6 +130,28 @@ private class SkillRegistryStore(
                 .deleteRegistryEntry(skillId)
         }
     }
+
+    /**
+     * 批量写入。单条 set 会各开一次事务，159 个技能就是 159 次；
+     * 这里合并成一次事务，批量开关的耗时能降一个数量级。
+     */
+    fun setAll(entries: Map<String, SkillRegistryEntry>) {
+        if (entries.isEmpty()) return
+        runBlocking(Dispatchers.IO) {
+            EtaDatabase.get(appContext)
+                .skillDao()
+                .insertRegistryEntries(
+                    entries.map { (skillId, entry) ->
+                        SkillRegistryEntity(
+                            skillId = skillId,
+                            enabled = entry.enabled,
+                            source = entry.source,
+                            installState = entry.installState,
+                        )
+                    }
+                )
+        }
+    }
 }
 
 // =====================================================================================
@@ -181,12 +222,30 @@ private class BuiltinSkillAssetStore(
                 return@forEach
             }
             registry[builtin.id] = SkillRegistryEntry(
-                enabled = true,
+                enabled = builtinDefaultEnabled(builtin.id),
                 source = BUILTIN_SOURCE,
                 installState = INSTALL_STATE_INSTALLED,
             )
             changed = true
         }
+        // 存量项：把早期默认关闭的内置技能一次性翻成启用（仅执行一次）
+        val meta = context.applicationContext
+            .getSharedPreferences("eta_skill_registry_meta", Context.MODE_PRIVATE)
+        if (meta.getInt(KEY_BUILTIN_MIGRATION, 0) < BUILTIN_ENABLE_ALL_MIGRATION) {
+            listBuiltins().forEach { builtin ->
+                val entry = registry[builtin.id] ?: return@forEach
+                if (entry.source != BUILTIN_SOURCE) return@forEach
+                if (entry.installState != INSTALL_STATE_INSTALLED) return@forEach
+                if (!entry.enabled) {
+                    registry[builtin.id] = entry.copy(enabled = true)
+                    changed = true
+                }
+            }
+            runCatching {
+                meta.edit().putInt(KEY_BUILTIN_MIGRATION, BUILTIN_ENABLE_ALL_MIGRATION).apply()
+            }
+        }
+
         if (changed) registryStore.write(registry)
     }
 
@@ -207,7 +266,11 @@ private class BuiltinSkillAssetStore(
         installBuiltinInternal(builtin)
         registryStore.set(
             skillId,
-            SkillRegistryEntry(enabled = true, source = BUILTIN_SOURCE, installState = INSTALL_STATE_INSTALLED),
+            SkillRegistryEntry(
+                enabled = true,
+                source = BUILTIN_SOURCE,
+                installState = INSTALL_STATE_INSTALLED,
+            ),
         )
     }
 
@@ -310,6 +373,36 @@ class SkillIndexService(
                 )
                 invalidateIndexLocked()
                 entry.copy(enabled = enabled)
+            }
+        }
+    }
+
+    /**
+     * 批量开关技能。
+     *
+     * 单个 setSkillEnabled 每次都会全量扫描技能目录并单独写一次库，
+     * 批量调用时必须只扫一次、只写一次事务，否则 159 个技能会卡好几秒。
+     *
+     * @return 实际更新的技能数量
+     */
+    fun setAllSkillsEnabled(skillIds: Collection<String>, enabled: Boolean): Int {
+        if (skillIds.isEmpty()) return 0
+        return withMutationLock {
+            synchronized(indexLock) {
+                // 只在这一次扫描里取已安装项，避免逐个查询
+                val installed = listSkillsForManagement().filter { it.installed }
+                val targets = installed.filter { it.id in skillIds }
+                if (targets.isEmpty()) return@synchronized 0
+                val updates = targets.associate { entry ->
+                    entry.id to SkillRegistryEntry(
+                        enabled = enabled,
+                        source = entry.source,
+                        installState = INSTALL_STATE_INSTALLED,
+                    )
+                }
+                registryStore.setAll(updates)
+                invalidateIndexLocked()
+                updates.size
             }
         }
     }

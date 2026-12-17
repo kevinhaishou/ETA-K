@@ -12,6 +12,7 @@ import io.github.mangi.eta.core.AgentLogger
 import io.github.mangi.eta.core.safeLogType
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 /**
  * 进程内共享的 Runtime Binder 连接。

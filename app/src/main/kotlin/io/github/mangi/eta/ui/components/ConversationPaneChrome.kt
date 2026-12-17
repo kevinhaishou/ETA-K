@@ -104,6 +104,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.graphics.lerp
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import io.github.mangi.eta.data.model.Settings
 
 internal object ConversationPanelMetrics {
     val PaneHorizontalPadding = 16.dp

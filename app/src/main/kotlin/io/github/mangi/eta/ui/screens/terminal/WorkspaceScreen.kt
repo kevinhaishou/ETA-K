@@ -31,6 +31,14 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.state.WorkspaceEntry
 import io.github.mangi.eta.ui.state.WorkspaceFileStore
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiLazyScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiSectionTitle
+import io.github.mangi.eta.ui.components.coui.CouiSettingsIcon
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.CancellationException
@@ -49,9 +57,12 @@ import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun WorkspaceScreen(onBack: () -> Unit) {
+    val uiStyle = LocalUiStyle.current
     val context = LocalContext.current
     val resources = LocalResources.current
     val store = remember(context.applicationContext) { WorkspaceFileStore(context) }
@@ -137,16 +148,28 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
         onBack = onBack,
     ) {
         item(key = "workspace-info") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 8.dp, bottom = 12.dp),
-            ) {
-                BasicComponent(
-                    title = stringResource(R.string.capability_workspace_private),
-                    summary = stringResource(R.string.capability_workspace_private_summary),
-                )
-            }
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                CouiPreferenceGroup {
+                    item {
+                        CouiPreference(
+                            title = stringResource(R.string.capability_workspace_private),
+                            summary = stringResource(R.string.capability_workspace_private_summary),
+                            showChevron = false,
+                        )
+                    }
+                }
+            } else {
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 8.dp, bottom = 12.dp),
+                ) {
+                    BasicComponent(
+                        title = stringResource(R.string.capability_workspace_private),
+                        summary = stringResource(R.string.capability_workspace_private_summary),
+                    )
+                }
+                }
         }
         item(key = "actions") {
             val publicSummary = if (publicAccess) {
@@ -154,53 +177,100 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
             } else {
                 stringResource(R.string.capability_workspace_public_summary)
             }
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                ArrowPreference(
-                    title = stringResource(R.string.capability_workspace_import),
-                    enabled = !busy,
-                    endActions = {
-                        if (busy) {
-                            InfiniteProgressIndicator(size = 20.dp)
-                        }
-                    },
-                    onClick = { importLauncher.launch(arrayOf("*/*")) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.capability_workspace_public),
-                    summary = publicSummary,
-                    onClick = onOpenPublicAccess,
-                )
-            }
-        }
-        message?.let { current ->
-            item(key = "message") {
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                CouiPreferenceGroup {
+                    item {
+                        CouiPreference(
+                            title = stringResource(R.string.capability_workspace_import),
+                            enabled = !busy,
+                            trailing = if (busy) {
+                                { InfiniteProgressIndicator(size = 20.dp) }
+                            } else {
+                                null
+                            },
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                        )
+                    }
+                    item {
+                        CouiPreference(
+                            title = stringResource(R.string.capability_workspace_public),
+                            summary = publicSummary,
+                            onClick = onOpenPublicAccess,
+                        )
+                    }
+                }
+            } else {
                 Card(
                     modifier = Modifier
-                        .animateItem()
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
                 ) {
-                    BasicComponent(
-                        title = current.text,
-                        titleColor = BasicComponentDefaults.titleColor(
-                            color = if (current.isError) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onBackground,
-                        ),
+                    ArrowPreference(
+                        title = stringResource(R.string.capability_workspace_import),
+                        enabled = !busy,
                         endActions = {
-                            IconButton(onClick = { message = null }) {
-                                Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                                    contentDescription = stringResource(R.string.action_close),
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
+                            if (busy) {
+                                InfiniteProgressIndicator(size = 20.dp)
                             }
                         },
+                        onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    )
+                    ArrowPreference(
+                        title = stringResource(R.string.capability_workspace_public),
+                        summary = publicSummary,
+                        onClick = onOpenPublicAccess,
                     )
                 }
+                }
+        }
+        message?.let { current ->
+            item(key = "message") {
+                if (uiStyle == AppearanceUiStyle.COUI) {
+
+                    CouiPreferenceGroup(modifier = Modifier.animateItem()) {
+                        item {
+                            CouiPreference(
+                                title = current.text,
+                                titleColor = if (current.isError) CouiTheme.colorScheme.error else Color.Unspecified,
+                                showChevron = false,
+                                trailing = {
+                                    IconButton(onClick = { message = null }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.action_close),
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        BasicComponent(
+                            title = current.text,
+                            titleColor = BasicComponentDefaults.titleColor(
+                                color = if (current.isError) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onBackground,
+                            ),
+                            endActions = {
+                                IconButton(onClick = { message = null }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.action_close),
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    }
             }
         }
         item(key = "path") {
@@ -283,6 +353,22 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
             }
         }
     }
-}
+
+    when (uiStyle) {
+        AppearanceUiStyle.COUI -> {
+            CouiLazyScaffoldPage(
+                title = stringResource(R.string.capability_workspace),
+                onBack = onBack,
+                content = { listContent() },
+            )
+        }
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.capability_workspace),
+                onBack = onBack,
+                content = listContent,
+            )
+        }
+    }}
 
 private data class WorkspaceMessage(val text: String, val isError: Boolean)

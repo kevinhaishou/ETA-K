@@ -296,4 +296,10 @@
   <string name="chat_sources_sheet_title">Sources (%1$d)</string>
   <string name="chat_sources_open_desc">Open in browser</string>
   <string name="chat_sources_open_failed">Unable to open link</string>
+  <string name="subagent_i18n_explore_summary">Read-only exploration and multi-source search</string>
+  <string name="subagent_i18n_coder_summary">Engineering tasks, file editing, and terminal execution</string>
+  <string name="subagent_i18n_plan_summary">Read-only architecture analysis and step-by-step planning</string>
+  <string name="subagent_i18n_ephemeral_summary">Temporary specialized Subagent</string>
+  <string name="ui_misc_no_browser_for_link">No browser available to open this link</string>
+  <string name="ui_misc_cannot_open_link">Unable to open link</string>
 </resources>

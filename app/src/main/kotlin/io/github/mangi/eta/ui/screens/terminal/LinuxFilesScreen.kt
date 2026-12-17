@@ -30,6 +30,12 @@ import io.github.mangi.eta.agent.terminal.linux.LinuxFileExplorer
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiLazyScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiSettingsIcon
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +53,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun LinuxFilesScreen(
@@ -118,6 +126,7 @@ internal fun LinuxFilesScreen(
         title = stringResource(R.string.linux_files_title),
         onBack = { if (openFilePath != null) closeFile() else onBack() },
     ) {
+    val uiStyle = LocalUiStyle.current
         when {
             linuxDistribution == null -> {
                 item(key = "invalid-distribution") {
@@ -141,19 +150,34 @@ internal fun LinuxFilesScreen(
                             }
                         }
                         item(key = "viewer-content") {
-                            Card(
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp),
-                                insideMargin = PaddingValues(16.dp),
-                            ) {
-                                SelectionContainer {
-                                    Text(
-                                        text = result.content,
-                                        style = MiuixTheme.textStyles.footnote1
-                                            .copy(fontFamily = EtaMonospace),
-                                    )
+                            if (uiStyle == AppearanceUiStyle.COUI) {
+                                CouiPreferenceGroup {
+                                    item {
+                                        Box(modifier = Modifier.padding(16.dp)) {
+                                            SelectionContainer {
+                                                Text(
+                                                    text = result.content,
+                                                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+                            } else {
+                                Card(
+                                    modifier = Modifier
+                                        .padding(horizontal = 12.dp)
+                                        .padding(bottom = 12.dp),
+                                    insideMargin = PaddingValues(16.dp),
+                                ) {
+                                    SelectionContainer {
+                                        Text(
+                                            text = result.content,
+                                            style = MiuixTheme.textStyles.footnote1
+                                                .copy(fontFamily = EtaMonospace),
+                                        )
+                                    }
+                                    }
                             }
                         }
                     }
@@ -240,7 +264,23 @@ internal fun LinuxFilesScreen(
             }
         }
     }
-}
+
+    when (uiStyle) {
+        AppearanceUiStyle.COUI -> {
+            CouiLazyScaffoldPage(
+                title = stringResource(R.string.linux_files_title),
+                onBack = { if (openFilePath != null) closeFile() else onBack() },
+                content = { listContent() },
+            )
+        }
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.linux_files_title),
+                onBack = { if (openFilePath != null) closeFile() else onBack() },
+                content = listContent,
+            )
+        }
+    }}
 
 @Composable
 private fun PathBar(path: String) {

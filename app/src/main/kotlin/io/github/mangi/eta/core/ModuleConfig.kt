@@ -5,7 +5,8 @@ internal object ModuleConfig {
     const val HOT_PATH_LOG_WINDOW_MS = 60_000L
 
     const val GOOGLE_PACKAGE = "com.google.android.googlequicksearchbox"
-    const val ETA_PACKAGE = "io.github.mangi.eta"
+    const val ETA_PACKAGE = "io.github.kevinhaishou.etak"
+    const val BREENO_PACKAGE = "com.heytap.speechassist"
     const val COLOROS_MEMORY_PACKAGE = "com.oplus.aimemory"
     const val XIAOAI_PACKAGE = "com.miui.voiceassist"
     const val XIAOMI_LAUNCHER_PACKAGE = "com.miui.home"
@@ -39,6 +40,11 @@ internal object ModuleConfig {
     const val PHONE_WINDOW_MANAGER_CLASS = "com.android.server.policy.PhoneWindowManager"
     const val OP_LUS_SPEECH_HANDLER_CLASS =
         "com.android.server.policy.PhoneWindowManagerExtImpl\$OplusSpeechHandler"
+
+    // 荣耀 MagicOS：长按电源键唤起助手走 HwPhoneWindowManagerEx.notifyAIPower()，
+    // 内部硬编码 startService(com.hihonor.magicvoice)，不读 ASSISTANT role。
+    const val HONOR_PWM_EX_CLASS = "com.android.server.policy.HwPhoneWindowManagerEx"
+    const val HONOR_NOTIFY_AI_POWER_METHOD = "notifyAIPower"
 
     const val CIRCLE_TO_SEARCH_ENTRYPOINT = 2
     const val COLOR_DIRECT_EXTRA_START_INFO = "startInfo"

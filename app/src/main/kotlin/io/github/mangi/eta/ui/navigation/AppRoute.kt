@@ -31,16 +31,16 @@ sealed interface AppRoute : NavKey {
     data object Skills : AppRoute
 
     @Serializable
-    data object ScheduledTasks : AppRoute
+    data object Plugins : AppRoute
 
     @Serializable
-    data class ScheduledTaskDetail(val taskId: String) : AppRoute
+    data class PluginDetail(val pluginId: String) : AppRoute
 
     @Serializable
-    data class ScheduledTaskEditor(
-        val taskId: String? = null,
-        val presetId: String? = null,
-    ) : AppRoute
+    data class PluginPanel(val pluginId: String, val panelId: String) : AppRoute
+
+    @Serializable
+    data object SkillMarket : AppRoute
 
     @Serializable
     data object Subagents : AppRoute
@@ -77,6 +77,12 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data object AppearanceSettings : AppRoute
+
+    @Serializable
+    data object CustomSystemPrompt : AppRoute
+
+    @Serializable
+    data object SplitPlan : AppRoute
 
     @Serializable
     data object SpeechSettings : AppRoute
@@ -121,6 +127,9 @@ sealed interface AppRoute : NavKey {
     data object McpServers : AppRoute
 
     @Serializable
+    data object GitHubAccount : AppRoute
+
+    @Serializable
     data class McpServerDetail(val serverId: String) : AppRoute
 
     @Serializable
@@ -133,7 +142,19 @@ sealed interface AppRoute : NavKey {
     data class ModelProviderDetail(val providerId: String) : AppRoute
 
     @Serializable
-    data class ModelProviderNew(val providerType: NewProviderType = NewProviderType.Custom) : AppRoute
+    data class ModelProviderNew(val providerType: NewProviderType) : AppRoute
+
+    @Serializable
+    data object ScheduledTasks : AppRoute
+
+    @Serializable
+    data class ScheduledTaskDetail(val taskId: String) : AppRoute
+
+    @Serializable
+    data class ScheduledTaskEditor(
+        val taskId: String? = null,
+        val presetId: String? = null,
+    ) : AppRoute
 }
 
 @Serializable

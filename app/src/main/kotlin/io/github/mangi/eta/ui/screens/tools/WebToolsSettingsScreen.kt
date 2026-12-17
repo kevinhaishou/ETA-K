@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,11 +32,23 @@ import io.github.mangi.eta.data.model.WebHttpMethod
 import io.github.mangi.eta.data.model.WebToolBackend
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.ListEmptyState
-import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiIcon
+import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceFooter
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.coui.CouiCardDivider as CouiDivider
+import io.github.mangi.eta.ui.components.ScaffoldPage
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -47,6 +63,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Error2
 import top.yukonga.miuix.kmp.icon.symbol.ExpandList
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
 
 @Composable
 internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
@@ -61,75 +79,138 @@ internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
     val searchBackendLabels = WebToolBackend.entries.map { it.searchLabel() }
     val fetchBackendLabels = WebToolBackend.entries.map { it.fetchLabel() }
 
-    ScaffoldPage(
-        title = stringResource(R.string.web_tools_settings_title),
-        onBack = onBack,
-        modifier = Modifier.imePadding(),
-    ) {
-        if (!store.loaded) {
-            item(key = "loading") { WebToolsLoadingState(store.message) }
-            return@ScaffoldPage
-        }
-        item(key = "service") {
-            Column {
-                SmallTitle(stringResource(R.string.web_tools_group_service))
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    val backdrop = currentGlassOverlayBackdrop()
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.web_tools_search_service),
-                        items = searchBackendLabels,
-                        selectedIndex = settings.searchBackend.ordinal,
-                        backdrop = backdrop,
-                        onSelectedIndexChange = { index ->
-                            WebToolBackend.entries.getOrNull(index)?.let {
-                                store.edit(settings.copy(searchBackend = it))
-                            }
-                        },
-                    )
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.web_tools_fetch_service),
-                        items = fetchBackendLabels,
-                        selectedIndex = settings.fetchBackend.ordinal,
-                        backdrop = backdrop,
-                        onSelectedIndexChange = { index ->
-                            WebToolBackend.entries.getOrNull(index)?.let {
-                                store.edit(settings.copy(fetchBackend = it))
-                            }
-                        },
-                    )
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiScaffoldPage(
+                title = stringResource(R.string.web_tools_settings_title),
+                onBack = onBack,
+            ) {
+                if (!store.loaded) {
+                    WebToolsLoadingState(store.message)
+                    return@CouiScaffoldPage
                 }
-                if (usesRemote) {
-                    WebToolsNote(stringResource(R.string.web_tools_overview_remote_note))
+                CouiPreferenceGroup(title = stringResource(R.string.web_tools_group_service)) {
+                    item {
+                        CouiDropdownPreference(
+                            title = stringResource(R.string.web_tools_search_service),
+                            items = searchBackendLabels,
+                            selectedIndex = settings.searchBackend.ordinal,
+                            onSelectedIndexChange = { index ->
+                                WebToolBackend.entries.getOrNull(index)?.let {
+                                    store.edit(settings.copy(searchBackend = it))
+                                }
+                            },
+                        )
+                    }
+                    item {
+                        CouiDropdownPreference(
+                            title = stringResource(R.string.web_tools_fetch_service),
+                            items = fetchBackendLabels,
+                            selectedIndex = settings.fetchBackend.ordinal,
+                            onSelectedIndexChange = { index ->
+                                WebToolBackend.entries.getOrNull(index)?.let {
+                                    store.edit(settings.copy(fetchBackend = it))
+                                }
+                            },
+                        )
+                    }
+                    }
+                WebToolsNote(
+                    stringResource(
+                        if (usesRemote) R.string.web_tools_overview_remote_note
+                        else R.string.web_tools_overview_builtin_note,
+                    ),
+                )
+                if (usesDeepSeek) {
+                    DeepSeekWebSection(store)
+                }
+                if (settings.searchBackend == WebToolBackend.CUSTOM) {
+                    CustomSearchSection(store)
+                }
+                if (settings.fetchBackend == WebToolBackend.CUSTOM) {
+                    CustomFetchSection(store)
+                }
+                WebToolsSaveBlock(store)
+                CouiPageBottomSpacer()
+            }
+        }
+
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.web_tools_settings_title),
+                onBack = onBack,
+                modifier = Modifier.imePadding(),
+            ) {
+                if (!store.loaded) {
+                    item(key = "loading") { WebToolsLoadingState(store.message) }
+                    return@MiuixScaffoldPage
+                }
+                item(key = "service") {
+                    Column {
+                        SmallTitle(stringResource(R.string.web_tools_group_service))
+                        Card(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 12.dp),
+                        ) {
+                            val backdrop = currentGlassOverlayBackdrop()
+                            GlassDropdownPreference(
+                                title = stringResource(R.string.web_tools_search_service),
+                                items = searchBackendLabels,
+                                selectedIndex = settings.searchBackend.ordinal,
+                                backdrop = backdrop,
+                                onSelectedIndexChange = { index ->
+                                    WebToolBackend.entries.getOrNull(index)?.let {
+                                        store.edit(settings.copy(searchBackend = it))
+                                    }
+                                },
+                            )
+                            GlassDropdownPreference(
+                                title = stringResource(R.string.web_tools_fetch_service),
+                                items = fetchBackendLabels,
+                                selectedIndex = settings.fetchBackend.ordinal,
+                                backdrop = backdrop,
+                                onSelectedIndexChange = { index ->
+                                    WebToolBackend.entries.getOrNull(index)?.let {
+                                        store.edit(settings.copy(fetchBackend = it))
+                                    }
+                                },
+                            )
+                        }
+                        WebToolsNote(
+                            stringResource(
+                                if (usesRemote) R.string.web_tools_overview_remote_note
+                                else R.string.web_tools_overview_builtin_note,
+                            ),
+                        )
+                    }
+                }
+                if (usesDeepSeek) {
+                    item(key = "deepseek") {
+                        DeepSeekWebSection(store)
+                    }
+                }
+                if (settings.searchBackend == WebToolBackend.CUSTOM) {
+                    item(key = "custom_search") {
+                        CustomSearchSection(store)
+                    }
+                }
+                if (settings.fetchBackend == WebToolBackend.CUSTOM) {
+                    item(key = "custom_fetch") {
+                        CustomFetchSection(store)
+                    }
+                }
+                item(key = "save") {
+                    WebToolsSaveBlock(store)
                 }
             }
-        }
-        if (usesDeepSeek) {
-            item(key = "deepseek") {
-                DeepSeekWebSection(store)
-            }
-        }
-        if (settings.searchBackend == WebToolBackend.CUSTOM) {
-            item(key = "custom_search") {
-                CustomSearchSection(store)
-            }
-        }
-        if (settings.fetchBackend == WebToolBackend.CUSTOM) {
-            item(key = "custom_fetch") {
-                CustomFetchSection(store)
-            }
-        }
-        item(key = "save") {
-            WebToolsSaveBlock(store)
         }
     }
 }
 
 @Composable
 private fun DeepSeekWebSection(store: WebToolsSettingsStore) {
+    val uiStyle = LocalUiStyle.current
     val settings = store.settings
     val credentials = store.credentials
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -150,6 +231,7 @@ private fun DeepSeekWebSection(store: WebToolsSettingsStore) {
                     onChange = { store.editCredentials(credentials.copy(deepSeekApiKey = it.trim())) },
                 )
             }
+            if (uiStyle == AppearanceUiStyle.COUI) CouiDivider()
             ExpandableHeaderRow(
                 title = stringResource(R.string.speech_advanced),
                 expanded = advanced,
@@ -179,6 +261,7 @@ private fun DeepSeekWebSection(store: WebToolsSettingsStore) {
 
 @Composable
 private fun CustomSearchSection(store: WebToolsSettingsStore) {
+    val uiStyle = LocalUiStyle.current
     val settings = store.settings
     val config = settings.customSearch
     val credentials = store.credentials
@@ -187,17 +270,31 @@ private fun CustomSearchSection(store: WebToolsSettingsStore) {
 
     Column {
         WebSectionGroup(title = stringResource(R.string.web_tools_group_custom_search)) {
-            GlassDropdownPreference(
-                title = stringResource(R.string.web_tools_http_method),
-                items = WebHttpMethod.entries.map { it.name },
-                selectedIndex = config.method.ordinal,
-                backdrop = currentGlassOverlayBackdrop(),
-                onSelectedIndexChange = { index ->
-                    WebHttpMethod.entries.getOrNull(index)?.let {
-                        store.edit(settings.copy(customSearch = config.copy(method = it)))
-                    }
-                },
-            )
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                CouiDropdownPreference(
+                    title = stringResource(R.string.web_tools_http_method),
+                    items = WebHttpMethod.entries.map { it.name },
+                    selectedIndex = config.method.ordinal,
+                    onSelectedIndexChange = { index ->
+                        WebHttpMethod.entries.getOrNull(index)?.let {
+                            store.edit(settings.copy(customSearch = config.copy(method = it)))
+                        }
+                    },
+                )
+                CouiDivider()
+            } else {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.web_tools_http_method),
+                    items = WebHttpMethod.entries.map { it.name },
+                    selectedIndex = config.method.ordinal,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    onSelectedIndexChange = { index ->
+                        WebHttpMethod.entries.getOrNull(index)?.let {
+                            store.edit(settings.copy(customSearch = config.copy(method = it)))
+                        }
+                    },
+                )
+            }
             WebToolsFieldColumn {
                 SettingsTextField(
                     label = stringResource(R.string.web_tools_endpoint_url),
@@ -211,6 +308,7 @@ private fun CustomSearchSection(store: WebToolsSettingsStore) {
                     onChange = { store.editCredentials(credentials.copy(customSearchApiKey = it.trim())) },
                 )
             }
+            if (uiStyle == AppearanceUiStyle.COUI) CouiDivider()
             ExpandableHeaderRow(
                 title = stringResource(R.string.web_tools_mapping_and_template),
                 expanded = advanced,
@@ -274,6 +372,7 @@ private fun CustomSearchSection(store: WebToolsSettingsStore) {
 
 @Composable
 private fun CustomFetchSection(store: WebToolsSettingsStore) {
+    val uiStyle = LocalUiStyle.current
     val settings = store.settings
     val config = settings.customFetch
     val credentials = store.credentials
@@ -282,17 +381,31 @@ private fun CustomFetchSection(store: WebToolsSettingsStore) {
 
     Column {
         WebSectionGroup(title = stringResource(R.string.web_tools_group_custom_fetch)) {
-            GlassDropdownPreference(
-                title = stringResource(R.string.web_tools_http_method),
-                items = WebHttpMethod.entries.map { it.name },
-                selectedIndex = config.method.ordinal,
-                backdrop = currentGlassOverlayBackdrop(),
-                onSelectedIndexChange = { index ->
-                    WebHttpMethod.entries.getOrNull(index)?.let {
-                        store.edit(settings.copy(customFetch = config.copy(method = it)))
-                    }
-                },
-            )
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                CouiDropdownPreference(
+                    title = stringResource(R.string.web_tools_http_method),
+                    items = WebHttpMethod.entries.map { it.name },
+                    selectedIndex = config.method.ordinal,
+                    onSelectedIndexChange = { index ->
+                        WebHttpMethod.entries.getOrNull(index)?.let {
+                            store.edit(settings.copy(customFetch = config.copy(method = it)))
+                        }
+                    },
+                )
+                CouiDivider()
+            } else {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.web_tools_http_method),
+                    items = WebHttpMethod.entries.map { it.name },
+                    selectedIndex = config.method.ordinal,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    onSelectedIndexChange = { index ->
+                        WebHttpMethod.entries.getOrNull(index)?.let {
+                            store.edit(settings.copy(customFetch = config.copy(method = it)))
+                        }
+                    },
+                )
+            }
             WebToolsFieldColumn {
                 SettingsTextField(
                     label = stringResource(R.string.web_tools_endpoint_url),
@@ -306,6 +419,7 @@ private fun CustomFetchSection(store: WebToolsSettingsStore) {
                     onChange = { store.editCredentials(credentials.copy(customFetchApiKey = it.trim())) },
                 )
             }
+            if (uiStyle == AppearanceUiStyle.COUI) CouiDivider()
             ExpandableHeaderRow(
                 title = stringResource(R.string.web_tools_mapping_and_template),
                 expanded = advanced,
@@ -358,14 +472,25 @@ private fun WebSectionGroup(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SmallTitle(title)
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
-    ) {
-        content()
-    }
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiPreferenceGroup(
+                title = title,
+            ) {
+                item { androidx.compose.foundation.layout.Column(content = content) }
+            }
+        }
+        AppearanceUiStyle.MIUIX -> {
+            SmallTitle(title)
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                content()
+            }
+        }
+        }
 }
 
 @Composable
@@ -409,8 +534,19 @@ private fun WebToolBackend.fetchLabel(): String = stringResource(
 
 @Composable
 private fun WebToolsNote(text: String, modifier: Modifier = Modifier) {
-    FooterHint(text = text, modifier = modifier)
-}
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiPreferenceFooter(text = text, modifier = modifier)
+        }
+        AppearanceUiStyle.MIUIX -> {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = modifier.padding(horizontal = 28.dp).padding(bottom = 12.dp),
+            )
+        }
+    }}
 
 @Composable
 private fun WebToolsLoadingState(failure: String?) {

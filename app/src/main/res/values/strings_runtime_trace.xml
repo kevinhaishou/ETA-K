@@ -794,4 +794,5 @@
     <string name="runtime_err_image_open_local">Unable to open local image</string>
     <string name="runtime_err_image_ref_unreadable">Image reference is unreadable</string>
     <string name="runtime_err_image_inline_unsupported">Unsupported inline image format</string>
+  <string name="loop_err_refusal_exhausted">The model refused this request repeatedly; automatic retry limit (%1$d attempts) reached. Rewrite the request or switch models.</string>
 </resources>

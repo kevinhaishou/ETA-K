@@ -42,6 +42,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +96,22 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.customization.LocalChatBackgroundActive
+import io.github.mangi.eta.customization.LocalSidebarAlpha
+import io.github.mangi.eta.ui.components.coui.CouiMenu
+import io.github.mangi.eta.ui.components.coui.CouiMenuItem
+import io.github.mangi.eta.ui.app.QuoteDraft
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.couiButtonFeedback
+import io.github.mangi.eta.ui.components.coui.couiMenuAnchor
+import io.github.mangi.eta.ui.components.coui.rememberCouiMenuAnchor
+import io.github.mangi.eta.ui.components.QuoteSelection
+import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.RoleplayChatUi
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.combinedClickable
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
@@ -100,6 +129,9 @@ import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.screens.voice.SpeechReadAloudButton
+import io.github.suqi8.coui.kmp.squircle.SquircleShape as CouiShape
+import io.github.suqi8.coui.kmp.theme.COUITheme as CouiTheme
 import io.github.mangi.eta.ui.components.SpeechReadAloudButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -139,10 +171,6 @@ private val chatImageBitmapCache = object : LruCache<String, ImageBitmap>(48 * 1
         (value.width * value.height * 4).coerceAtLeast(1)
 }
 
-@Composable
-internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
-    rememberChatImageBitmap(source = dataUrl, maxDimensionPx = 1600)
-
 /**
  * 统一聊天图片解码器：
  * - `data:image/...;base64,...` 同步命中/写入 LRU 缓存，保持现有用户预览图零首帧闪烁；
@@ -174,15 +202,6 @@ internal fun rememberChatImageBitmap(
         }
     }
     return asyncBitmap
-}
-
-internal fun decodeDataUrlBitmap(dataUrl: String): ImageBitmap? {
-    val base64 = dataUrl.substringAfter("base64,", "")
-    if (base64.isBlank()) return null
-    return runCatching {
-        val bytes = Base64.decode(base64, Base64.NO_WRAP)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-    }.getOrNull()
 }
 
 private fun decodeLocalFileBitmap(source: String, maxDimensionPx: Int): ImageBitmap? {
@@ -389,6 +408,7 @@ private fun UserMessageBubble(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val uiStyle = LocalUiStyle.current
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
@@ -411,6 +431,10 @@ private fun UserMessageBubble(
     val imagePreviewer = LocalChatImagePreviewer.current
     val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
     val canCopy = message.content.isNotBlank()
+    val quoteAuthor = stringResource(R.string.chat_quote_self_author)
+    val quoteSelection = rememberQuoteSelectionState()
+    val couiAnchor = rememberCouiMenuAnchor()
+    var showCouiMenu by remember { mutableStateOf(false) }
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
@@ -421,7 +445,7 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            SelectionContainer {
+            SelectionContainer(state = quoteSelection) {
                 Text(
                     text = visiblePrompt.request,
                     style = MiuixTheme.textStyles.body1.copy(
@@ -453,95 +477,237 @@ private fun UserMessageBubble(
             ),
         horizontalArrangement = Arrangement.End,
     ) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                positioning = TooltipAnchorPosition.Below,
-            ),
-            tooltip = {
-                RichTooltip(insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (canCopy) {
+        if (uiStyle == AppearanceUiStyle.COUI && !assistantOverlay) {
+            val couiDark = CouiTheme.isDark
+            // ETA-K 定制：壁纸模式下气泡半透明，让全局背景透出并保留可读性。
+            val bubbleAlpha = if (LocalChatBackgroundActive.current) {
+                LocalSidebarAlpha.current.coerceIn(0.55f, 0.92f)
+            } else 1f
+            val couiBubbleBg = (if (couiDark) Color(0xFF202634) else Color(0xFFEEF2FA)).copy(alpha = bubbleAlpha)
+            val couiColors = CouiPageDefaults.themeColors()
+            val destructiveColor = CouiTheme.colorScheme.error
+    val copyText = stringResource(R.string.ui_copy_4edd1d)
+            val editText = stringResource(R.string.ui_edit_a7f814)
+            val deleteText = stringResource(R.string.ui_delete_3755f5)
+            val quoteText = stringResource(R.string.chat_quote_action)
+            val menuItems = remember(canCopy, copyText, editText, deleteText, quoteText, destructiveColor) {
+                buildList {
+                    if (canCopy) {
+                        add(CouiMenuItem(value = 0, text = copyText, icon = Icons.Rounded.ContentCopy))
+                    }
+                    add(CouiMenuItem(value = 3, text = quoteText, icon = Icons.Rounded.FormatQuote))
+                    add(CouiMenuItem(value = 1, text = editText, icon = Icons.Rounded.Edit))
+                    add(
+                        CouiMenuItem(
+                            value = 2,
+                            text = deleteText,
+                            icon = Icons.Rounded.Delete,
+                            iconTint = destructiveColor,
+                            dividerBefore = true,
+                        ),
+                    )
+                }
+            }
+            val openCouiMenu: (() -> Unit)? = if (actionsEnabled) {
+                {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    couiAnchor.open { showCouiMenu = true }
+                }
+            } else {
+                null
+            }
+            Box {
+                Column(
+                    modifier = Modifier.couiMenuAnchor(couiAnchor),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (message.images.isNotEmpty()) {
+                        UserMessageImages(
+                            messageId = message.id,
+                            images = message.images,
+                            assistantOverlay = false,
+                            isCoui = true,
+                            couiDark = couiDark,
+                            highlightBorder = isEditing && !hasTextBubble,
+                            highlightColor = couiColors.accent,
+                            previewer = imagePreviewer,
+                            onLongClick = openCouiMenu,
+                        )
+                    }
+                    if (hasTextBubble) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 316.dp)
+                                .clip(UserBubbleShape)
+                                .background(couiBubbleBg, UserBubbleShape)
+                                .then(
+                                    if (isEditing) {
+                                        Modifier.border(1.dp, couiColors.accent, UserBubbleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                    onLongClick = openCouiMenu,
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.5.dp),
+                        ) {
+                            bubbleContent()
+                        }
+                    } else if (message.isEdited) {
+                        Text(
+                            text = stringResource(R.string.ui_edited_c36776),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                CouiMenu(
+                    expanded = showCouiMenu && actionsEnabled,
+                    onDismissRequest = { showCouiMenu = false },
+                    items = menuItems,
+                    onItemClick = { item ->
+                        showCouiMenu = false
+                        when (item.value) {
+                            0 -> {
+                                @Suppress("DEPRECATION")
+                                clipboardManager.setText(AnnotatedString(message.content))
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            1 -> onEdit()
+                            2 -> onDelete()
+                            3 -> {
+                                QuoteDraft.set(
+                                    messageId = message.id,
+                                    author = quoteAuthor,
+                                    content = quoteSelection.selectedQuoteText() ?: message.content,
+                                )
+                                quoteSelection.clearQuoteSelection()
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                        }
+                    },
+                    anchor = couiAnchor,
+                )
+            }
+        } else {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                    positioning = TooltipAnchorPosition.Below,
+                ),
+                tooltip = {
+                    RichTooltip(insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (canCopy) {
+                                MessageTooltipAction(
+                                    icon = Icons.Rounded.ContentCopy,
+                                    label = stringResource(R.string.ui_copy_4edd1d),
+                                    onClick = {
+                                        @Suppress("DEPRECATION")
+                                        clipboardManager.setText(AnnotatedString(message.content))
+                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        tooltipState.dismiss()
+                                    },
+                                )
+                            }
                             MessageTooltipAction(
-                                icon = MiuixIcons.Symbol.Copy,
-                                label = stringResource(R.string.ui_copy_4edd1d),
+                                icon = Icons.Rounded.FormatQuote,
+                                label = stringResource(R.string.chat_quote_action),
                                 onClick = {
-                                    @Suppress("DEPRECATION")
-                                    clipboardManager.setText(AnnotatedString(message.content))
+                                    QuoteDraft.set(
+                                        messageId = message.id,
+                                        author = quoteAuthor,
+                                        content = quoteSelection.selectedQuoteText() ?: message.content,
+                                    )
+                                    quoteSelection.clearQuoteSelection()
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     tooltipState.dismiss()
                                 },
                             )
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.Edit,
+                                label = stringResource(R.string.ui_edit_a7f814),
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    onEdit()
+                                },
+                            )
+                            MessageTooltipAction(
+                                icon = Icons.Rounded.Delete,
+                                label = stringResource(R.string.ui_delete_3755f5),
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    onDelete()
+                                },
+                            )
                         }
-                        MessageTooltipAction(
-                            icon = MiuixIcons.Symbol.Edit,
-                            label = stringResource(R.string.ui_edit_a7f814),
-                            onClick = {
-                                tooltipState.dismiss()
-                                onEdit()
-                            },
-                        )
-                        MessageTooltipAction(
-                            icon = MiuixIcons.Symbol.Delete,
-                            label = stringResource(R.string.ui_delete_3755f5),
-                            onClick = {
-                                tooltipState.dismiss()
-                                onDelete()
-                            },
-                        )
                     }
-                }
-            },
-            state = tooltipState,
-            focusable = true,
-            enableUserInput = actionsEnabled,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                },
+                state = tooltipState,
+                focusable = true,
+                enableUserInput = actionsEnabled,
             ) {
-                if (message.images.isNotEmpty()) {
-                    UserMessageImages(
-                        messageId = message.id,
-                        images = message.images,
-                        assistantOverlay = assistantOverlay,
-                        highlightBorder = isEditing && !hasTextBubble,
-                        highlightColor = MiuixTheme.colorScheme.primary,
-                        previewer = imagePreviewer.takeUnless { assistantOverlay },
-                    )
-                }
-                if (hasTextBubble) {
-                    val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
-                    val maxBubbleWidth = if (assistantOverlay) 248.dp else if (rememberIsWideScreen()) 520.dp else 316.dp
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = maxBubbleWidth)
-                            .clip(bubbleShape)
-                            .background(
-                                color = if (assistantOverlay) {
-                                    overlayBubbleColor
-                                } else {
-                                    MiuixTheme.colorScheme.surfaceContainerHigh
-                                },
-                                shape = bubbleShape,
-                            )
-                            .then(
-                                if (isEditing) {
-                                    Modifier.border(
-                                        width = 1.dp,
-                                        color = MiuixTheme.colorScheme.primary,
-                                        shape = bubbleShape,
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(
-                                horizontal = if (assistantOverlay) 14.dp else 16.dp,
-                                vertical = if (assistantOverlay) 9.dp else 10.5.dp,
-                            ),
-                    ) {
-                        bubbleContent()
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (message.images.isNotEmpty()) {
+                        UserMessageImages(
+                            messageId = message.id,
+                            images = message.images,
+                            assistantOverlay = assistantOverlay,
+                            isCoui = false,
+                            couiDark = false,
+                            highlightBorder = isEditing && !hasTextBubble,
+                            highlightColor = MiuixTheme.colorScheme.primary,
+                            previewer = imagePreviewer.takeUnless { assistantOverlay },
+                            onLongClick = null,
+                        )
                     }
+                    if (hasTextBubble) {
+                        val bubbleShape = when {
+                            assistantOverlay && uiStyle == AppearanceUiStyle.COUI -> OverlayCouiUserBubbleShape
+                            assistantOverlay -> OverlayUserBubbleShape
+                            else -> UserBubbleShape
+                        }
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 316.dp)
+                                .clip(bubbleShape)
+                                .background(
+                                    color = if (assistantOverlay) {
+                                        overlayBubbleColor
+                                    } else if (LocalChatBackgroundActive.current) {
+                                        MiuixTheme.colorScheme.surfaceContainerHigh.copy(
+                                            alpha = LocalSidebarAlpha.current.coerceIn(0.55f, 0.92f),
+                                        )
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    shape = bubbleShape,
+                                )
+                                .then(
+                                    if (isEditing) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = MiuixTheme.colorScheme.primary,
+                                            shape = bubbleShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(
+                                    horizontal = if (assistantOverlay) 14.dp else 16.dp,
+                                    vertical = if (assistantOverlay) 9.dp else 10.5.dp,
+                                ),
+                        ) {
+                            bubbleContent()
+                        }
                 } else if (message.isEdited) {
                     Text(
                         text = stringResource(R.string.ui_edited_c36776),
@@ -552,6 +718,7 @@ private fun UserMessageBubble(
             }
         }
     }
+}
 }
 
 /** 单行时左侧呈完整半胶囊弧度，右下角保留利落的 4dp 对话收角。 */
@@ -567,6 +734,14 @@ private val OverlayUserBubbleShape = RoundedCornerShape(
     topEnd = 14.dp,
     bottomEnd = 4.dp,
     bottomStart = 14.dp,
+)
+
+/** 悬浮条上的 COUI 气泡比普通气泡更圆。 */
+private val OverlayCouiUserBubbleShape = RoundedCornerShape(
+    topStart = 18.dp,
+    topEnd = 18.dp,
+    bottomEnd = 4.dp,
+    bottomStart = 18.dp,
 )
 
 /**
@@ -798,6 +973,9 @@ private fun AgentMessageBlock(
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var copied by remember(message.id) { mutableStateOf(false) }
+    val quoteAssistantAuthor = stringResource(R.string.chat_quote_assistant_author)
+    val quoteLabel = stringResource(R.string.chat_quote_action)
+    val quoteSelection = rememberQuoteSelectionState()
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
         retainedStreamingState?.attachContent()
@@ -854,7 +1032,7 @@ private fun AgentMessageBlock(
                 )
             }
             message.renderMarkdown -> {
-                SelectionContainer {
+                SelectionContainer(state = quoteSelection) {
                     StaticMarkdown(
                         content = message.content,
                         tone = MarkdownTone.Answer,
@@ -864,7 +1042,7 @@ private fun AgentMessageBlock(
                 }
             }
             message.content.isNotBlank() -> {
-                SelectionContainer {
+                SelectionContainer(state = quoteSelection) {
                     Text(
                         text = message.content,
                         style = MiuixTheme.textStyles.body1.copy(
@@ -922,6 +1100,21 @@ private fun AgentMessageBlock(
                     },
                     tint = if (copied) MiuixTheme.colorScheme.primary else null,
                 )
+                TooltipBox(text = quoteLabel) {
+                    AnswerActionButton(
+                        icon = ChatActionIcons.Quote,
+                        contentDescription = quoteLabel,
+                        onClick = {
+                            QuoteDraft.set(
+                                messageId = message.id,
+                                author = quoteAssistantAuthor,
+                                content = quoteSelection.selectedQuoteText() ?: message.content,
+                            )
+                            quoteSelection.clearQuoteSelection()
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        },
+                    )
+                }
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
                 if (showMessageActions) {
                     if (message.characterEditable) {
@@ -1452,3 +1645,48 @@ private fun SuggestionChipsRow(
         }
     }
 }
+
+private const val GreetingMessagePrefix = "greeting-"
+
+@Composable
+private fun CharacterReplyHeader(character: RoleplayChatUi, isGreeting: Boolean) {
+    Row(
+        modifier = Modifier.padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CharacterAvatar(
+            name = character.characterName,
+            avatarPath = character.avatarPath,
+            size = 28.dp,
+            shape = CircleShape,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = character.characterName,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (isGreeting) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.chat_character_story_start),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** 思考卡片与运行记录等全宽描边卡片共用的圆角与描边强度，相邻时轮廓一致。 */
+
+/** 回答操作按钮的紧凑触控尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
+
+/** 回答下方的轻量操作：图标显式着色，因此禁用态需要自己换成禁用色，否则看起来仍可点。 */

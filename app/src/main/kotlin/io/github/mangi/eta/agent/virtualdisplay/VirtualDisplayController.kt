@@ -706,8 +706,43 @@ internal object VirtualDisplayController {
         displayId: Int,
         packageName: String,
         rootAvailable: () -> Boolean,
-    ): HandoffMoveOutcome {
-        val diagnostics = mutableListOf<String>()
+    ): Boolean {
+        // 1. 尝试进程内通过 system_server Hook 放行的 moveRootTaskToDisplay 迁移
+        val movedInProcess = runCatching {
+            HiddenApiBypass.addHiddenApiExemptions("Landroid/app/ActivityTaskManager", "Landroid/app/IActivityTaskManager")
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return@runCatching false
+            val getTasks = service.javaClass.methods.firstOrNull { it.name == "getTasks" && it.parameterCount >= 1 }
+            val tasks = when (getTasks?.parameterCount) {
+                1 -> getTasks.invoke(service, 40)
+                3 -> getTasks.invoke(service, 40, false, false)
+                4 -> getTasks.invoke(service, 40, false, false, Display.INVALID_DISPLAY)
+                else -> null
+            } as? List<*> ?: emptyList<Any?>()
+            var targetTaskId = -1
+            for (item in tasks) {
+                val info = item as? android.app.TaskInfo ?: continue
+                val taskDisplay = runCatching {
+                    android.app.TaskInfo::class.java.getField("displayId").getInt(info)
+                }.getOrDefault(Display.INVALID_DISPLAY)
+                val topPkg = info.topActivity?.packageName ?: info.baseActivity?.packageName
+                if (taskDisplay == displayId || (packageName.isNotEmpty() && topPkg == packageName)) {
+                    targetTaskId = info.taskId
+                    if (taskDisplay == displayId) break
+                }
+            }
+            if (targetTaskId > 0) {
+                val moveMethod = service.javaClass.getMethod(
+                    "moveRootTaskToDisplay",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                )
+                moveMethod.invoke(service, targetTaskId, Display.DEFAULT_DISPLAY)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
 
         // 1. 尝试进程内通过 system_server Hook 放行的 getAllRootTaskInfosOnDisplay + moveRootTaskToDisplay 迁移
         try {

@@ -44,6 +44,9 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 internal data class BrowserSessionSnapshot(
     val available: Boolean = false,
     val url: String = "",
@@ -157,6 +160,28 @@ internal class AgentBrowserSession(
 
     @Volatile
     private var closed = false
+
+    /**
+     * 桌面 UA 覆盖。
+     *
+     * 小红书等站点在移动 UA 下不提供登录入口，插件 manifest 的 auth.desktopMode
+     * 只作用于插件自己的 HTTP 请求；内置浏览器必须同样切到桌面 UA，否则用户
+     * 在登录页根本看不到输入框。为空表示沿用 WebView 默认 UA。
+     */
+    @Volatile
+    private var desktopUserAgent: String? = null
+
+    internal fun applyDesktopUserAgent(enabled: Boolean) {
+        val target = if (enabled) DESKTOP_USER_AGENT else null
+        if (desktopUserAgent == target) return
+        desktopUserAgent = target
+        runOnMain {
+            val view = webView ?: return@runOnMain
+            // appContext 可能尚未初始化；拿不到默认 UA 时保持当前值，避免把 UA 清空。
+            val resolved = target ?: appContext?.let { WebSettings.getDefaultUserAgent(it) } ?: return@runOnMain
+            view.settings.userAgentString = resolved
+        }
+    }
 
     fun initialize(context: Context) {
         if (appContext == null) {
@@ -704,6 +729,9 @@ internal class AgentBrowserSession(
                     settings.displayZoomControls = false
                     webViewClient = BrowserClient()
                     webChromeClient = BrowserChrome()
+                    // 默认 UA 是 Android 版，部分站点（如小红书）在该 UA 下不渲染
+                    // 登录入口；连接器声明 desktopMode 时统一切到桌面 UA。
+                    desktopUserAgent?.let { settings.userAgentString = it }
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)

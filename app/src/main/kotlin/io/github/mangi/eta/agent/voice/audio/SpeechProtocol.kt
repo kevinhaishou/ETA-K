@@ -65,6 +65,8 @@ internal fun validateSpeechSettings(
                 SpeechErrorCode.CONFIGURATION,
                 AppStrings.get(R.string.voice_i18n_config_tts_required, "请先在设置中配置语音播报"),
             )
+            // 本机播报引擎（系统 TTS / 语音克隆）不经过远端接口，无需任何凭据。
+            TtsProvider.ANDROID, TtsProvider.CLONE -> Unit
             TtsProvider.QWEN -> {
                 required(secrets.qwenTts, R.string.voice_i18n_field_qwen_tts_api_key, "千问播报 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_tts_model, "语音模型")
@@ -145,6 +147,8 @@ internal fun validateSpeechSettings(
     } else {
         val resolved = SpeechModelCatalog.resolveAsr(settings)
         when (settings.asr) {
+            // 本机识别（系统服务 / ONNX / GGUF-Vosk）不需要任何接口凭据。
+            AsrProvider.SYSTEM, AsrProvider.OFFLINE, AsrProvider.LOCAL -> Unit
             AsrProvider.MIMO -> {
                 required(secrets.mimoAsr, R.string.voice_i18n_field_mimo_asr_api_key, "MiMo 识别 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_asr_model, "识别模型")

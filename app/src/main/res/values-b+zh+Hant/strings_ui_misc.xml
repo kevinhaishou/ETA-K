@@ -286,4 +286,10 @@
   <string name="chat_sources_sheet_title">參考來源 (%1$d)</string>
   <string name="chat_sources_open_desc">在瀏覽器中開啟</string>
   <string name="chat_sources_open_failed">無法開啟該連結</string>
+  <string name="subagent_i18n_explore_summary">唯讀探索與多源資訊檢索</string>
+  <string name="subagent_i18n_coder_summary">工程執行、檔案編輯與終端機任務</string>
+  <string name="subagent_i18n_plan_summary">唯讀架構分析與分步方案設計</string>
+  <string name="subagent_i18n_ephemeral_summary">臨時專職 Subagent</string>
+  <string name="ui_misc_no_browser_for_link">沒有可開啟連結的瀏覽器</string>
+  <string name="ui_misc_cannot_open_link">目前無法開啟連結</string>
 </resources>

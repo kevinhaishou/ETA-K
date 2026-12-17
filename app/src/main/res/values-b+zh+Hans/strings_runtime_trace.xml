@@ -735,4 +735,5 @@
     <string name="runtime_err_image_open_local">无法打开本地图片</string>
     <string name="runtime_err_image_ref_unreadable">图片引用不可读</string>
     <string name="runtime_err_image_inline_unsupported">不支持的内联图片格式</string>
+  <string name="loop_err_refusal_exhausted">模型连续拒绝本次请求，自动重试已达上限（%1$d 次）。请改写请求或换用其他模型。</string>
 </resources>

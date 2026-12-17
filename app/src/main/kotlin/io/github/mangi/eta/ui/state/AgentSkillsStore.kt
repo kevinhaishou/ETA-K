@@ -7,18 +7,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
+import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.skill.SkillInstallResult
+import io.github.mangi.eta.agent.skill.SkillPackageInstaller
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.ui.model.AgentSkillsUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.SkillNoticeUi
 import io.github.mangi.eta.ui.model.SkillReplacementUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.util.concurrent.atomic.AtomicLong
 
 /** Skills 管理页状态：列表、开关、删除与本地 ZIP 安装的二次确认流程。 */
@@ -85,6 +91,9 @@ internal class AgentSkillsStore(
         }
     }
 
+    /** 批量操作时的占位 busyId，与单个技能的 id 不会冲突。 */
+    private val BULK_BUSY_ID = "__bulk__"
+
     fun toggleSkill(skillId: String, enabled: Boolean) {
         if (skillsState.isImporting || skillsState.busySkillId != null) return
         val current = skillsState.skills.firstOrNull { it.id == skillId && it.installed } ?: return
@@ -121,6 +130,57 @@ internal class AgentSkillsStore(
         }
     }
 
+    /**
+     * 批量开关技能。
+     *
+     * 只处理传入的 scopeIds（调用方传当前可见项），逐条 setSkillEnabled；
+     * 单条失败不中断整批，最后统一刷新并汇报失败条数，避免一个坏项拖垮全部操作。
+     */
+    fun setAllSkillsEnabled(enabled: Boolean, scopeIds: List<String>) {
+        if (skillsState.isImporting || skillsState.busySkillId != null) return
+        if (scopeIds.isEmpty()) return
+        skillsState = skillsState.copy(busySkillId = BULK_BUSY_ID, notice = null)
+        scope.launch(Dispatchers.IO) {
+            // 走批量接口：只扫一次目录、只写一次事务。
+            // 逐个调用 setSkillEnabled 会各扫一遍并各开一次事务，159 个技能要卡好几秒。
+            val updated = runCatching {
+                SkillRuntime.createIndexService(appContext)
+                    .setAllSkillsEnabled(scopeIds, enabled)
+            }.getOrNull()
+
+            val succeeded = updated != null
+            val count = updated ?: 0
+            withContext(Dispatchers.Main) {
+                // 批量操作的结果是确定的：直接把 scope 内的开关状态就地改掉，
+                // 不再调 refreshSkills() —— 它会强制全量重扫磁盘，白白再卡一次。
+                val scope = scopeIds.toSet()
+                skillsState = skillsState.copy(
+                    busySkillId = null,
+                    skills = if (succeeded) {
+                        skillsState.skills.map { item ->
+                            if (item.id in scope) item.copy(enabled = enabled) else item
+                        }
+                    } else {
+                        skillsState.skills
+                    },
+                    notice = if (succeeded) {
+                        newSkillNotice(
+                            title = if (enabled) "已全部启用" else "已全部关闭",
+                            message = "共更新 $count 个技能。",
+                            isError = false,
+                        )
+                    } else {
+                        newSkillNotice(
+                            title = "批量操作失败",
+                            message = "技能状态未能更新，请重试。",
+                            isError = true,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
     fun deleteSkill(skillId: String) {
         if (skillsState.isImporting || skillsState.busySkillId != null) return
         val skill = skillsState.skills.firstOrNull { it.id == skillId }
@@ -151,6 +211,90 @@ internal class AgentSkillsStore(
                 )
             }
             refreshSkills()
+        }
+    }
+
+    /**
+     * 从 GitHub 仓库安装技能（dsh 生态的 skill 插件也是同一套 SKILL.md 格式）。
+     *
+     * 流程：解析仓库 → 列出仓库内所有 SKILL.md 候选 → 逐个下载整仓 ZIP →
+     * 交给 SkillPackageInstaller.installRepositoryZip 落盘。
+     * 与 agent 工具 skills_install_from_github 走的是同一套内核。
+     */
+    fun installFromGitHub(repository: String) {
+        if (skillsState.isImporting || skillsState.busySkillId != null) return
+        val input = repository.trim()
+        if (input.isBlank()) {
+            skillsState = skillsState.copy(
+                notice = newSkillNotice(
+                    title = appContext.getString(R.string.skills_github_install_title),
+                    message = appContext.getString(R.string.skills_github_install_empty),
+                    isError = true,
+                ),
+            )
+            return
+        }
+        skillsState = skillsState.copy(isImporting = true)
+        scope.launch(Dispatchers.IO) {
+            var failure: SkillNoticeUi? = null
+            var installedCount = 0
+            runCatching {
+                val repo = GitHubSkillRepositoryParser.parse(input)
+                val source = PublicGitHubSkillSource(
+                    appContext.cacheDir,
+                    OkHttpClient(),
+                )
+                try {
+                    val inspection = source.inspect(repo)
+                    val paths = inspection.candidates.map { it.path }
+                    if (paths.isEmpty()) {
+                        throw IllegalStateException(
+                            appContext.getString(R.string.skills_github_install_no_skill),
+                        )
+                    }
+                    val indexService = SkillRuntime.createIndexService(appContext)
+                    val installer = SkillPackageInstaller(
+                        skillsRoot = File(
+                            SkillRuntime.skillsRoot(appContext).absolutePath,
+                        ),
+                        indexService = indexService,
+                    )
+                    source.downloadArchive(repo).use { archive ->
+                        when (
+                            val result = installer.installRepositoryZip(
+                                openStream = { archive.file.inputStream() },
+                                selectedPaths = paths,
+                            )
+                        ) {
+                            is SkillInstallResult.Success -> installedCount = result.installed.size
+                            is SkillInstallResult.Failure -> throw IllegalStateException(result.error.message)
+                            is SkillInstallResult.Conflict -> throw IllegalStateException(
+                                appContext.getString(R.string.skills_github_install_conflict),
+                            )
+                        }
+                    }
+                } finally {
+                    runCatching { source.close() }
+                }
+            }.onFailure { error ->
+                failure = newSkillNotice(
+                    title = appContext.getString(R.string.skills_github_install_failed),
+                    message = error.message
+                        ?: appContext.getString(R.string.skills_github_install_failed_generic),
+                    isError = true,
+                )
+            }
+            skillsState = skillsState.copy(isImporting = false, notice = failure)
+            if (failure == null) {
+                refreshSkills()
+                skillsState = skillsState.copy(
+                    notice = newSkillNotice(
+                        title = appContext.getString(R.string.skills_github_install_title),
+                        message = appContext.getString(R.string.skills_github_install_ok, installedCount),
+                        isError = false,
+                    ),
+                )
+            }
         }
     }
 

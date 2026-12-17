@@ -287,22 +287,12 @@ internal fun ToolActivityRow(
             enter = ExpandDownEnter,
             exit = CollapseUpExit,
         ) {
-            if (filePayload != null) {
-                FileActivityInlineCard(
-                    payload = filePayload,
-                    failed = failed,
-                    failureSummary = resultDetail ?: outcome,
-                    onOpenFull = { showFileSheet = true },
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp, end = 4.dp),
-                )
-            } else {
-                ToolActivityDetail(
-                    message = message,
-                    browserSnapshot = browserSnapshot,
-                    showBrowserShortcut = showBrowserShortcut,
-                    onOpenBrowser = onOpenBrowser,
-                )
-            }
+            ToolActivityDetail(
+                message = message,
+                browserSnapshot = browserSnapshot,
+                showBrowserShortcut = showBrowserShortcut,
+                onOpenBrowser = onOpenBrowser,
+            )
         }
     }
 
@@ -378,7 +368,7 @@ internal fun ToolGroupRow(
                 .clickable {
                     val nextExpanded = !expanded
                     if (nextExpanded) onExpandItem()
-                    manualExpanded = nextExpanded
+                    expanded = nextExpanded
                 }
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,

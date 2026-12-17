@@ -86,6 +86,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.chat.outcomeLine
 
 /**
  * 聊天流中的原生 AI 生图卡片（脱离工作过程折叠条，直接展示在对话正文）。

@@ -5,7 +5,6 @@ import io.github.mangi.eta.core.AppStrings
 import java.io.EOFException
 import okhttp3.Response
 import okio.BufferedSource
-
 /** 只处理有界分帧；事件类型、结束条件与音频编码由各家协议解释。 */
 internal fun readSpeechSse(source: BufferedSource, onEvent: (String, String) -> Boolean) {
     var reading = true

@@ -871,6 +871,15 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.Permissions -> AppRoute.Permissions
     AppRoute.SystemEnhance -> AppRoute.SystemEnhance
 
+    // ETA-K 定制路由：插件 / 技能市场 / GitHub 账号 / 自定义系统提示词 / 分工模式
+    AppRoute.Plugins -> AppRoute.Plugins
+    is AppRoute.PluginDetail -> AppRoute.Plugins
+    is AppRoute.PluginPanel -> AppRoute.Plugins
+    AppRoute.SkillMarket -> AppRoute.SkillMarket
+    AppRoute.GitHubAccount -> AppRoute.GitHubAccount
+    AppRoute.CustomSystemPrompt -> AppRoute.CustomSystemPrompt
+    AppRoute.SplitPlan -> AppRoute.SplitPlan
+
     AppRoute.Home,
     is AppRoute.Browser,
     AppRoute.Terminal,

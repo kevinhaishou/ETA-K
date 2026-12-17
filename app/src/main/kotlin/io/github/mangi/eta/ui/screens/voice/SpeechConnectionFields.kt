@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.DoubaoSpeechConfig
@@ -18,8 +19,15 @@ import io.github.mangi.eta.data.model.QwenSpeechConfig
 import io.github.mangi.eta.data.model.SpeechCredentialField
 import io.github.mangi.eta.data.model.SpeechRegion
 import io.github.mangi.eta.data.model.TtsProvider
+import io.github.mangi.eta.ui.app.LocalUiStyle
 import io.github.mangi.eta.ui.components.SettingsTextField
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiIcon
+import io.github.mangi.eta.ui.components.coui.CouiPageDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiSwitchPreference
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.coui.CouiCardDivider as CouiDivider
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
@@ -28,11 +36,17 @@ import top.yukonga.miuix.kmp.icon.symbol.ExpandList
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 
 @Composable
 internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Boolean) {
+    val uiStyle = LocalUiStyle.current
     if (!synthesis) {
         when (store.settings.asr) {
+            // 系统识别用本机服务，没有接口地址与凭据可填。
+            AsrProvider.SYSTEM -> Unit
+            AsrProvider.OFFLINE -> OfflineAsrSection(store)
+            AsrProvider.LOCAL -> LocalSpeechSection(store)
             AsrProvider.MIMO -> MimoAsrConnectionSection(store)
             AsrProvider.DEEPSEEK -> DeepSeekAsrConnectionSection(store)
             AsrProvider.OPENAI_COMPATIBLE -> OpenAiAsrConnectionSection(store)
@@ -43,6 +57,8 @@ internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Bool
     }
     when (store.settings.tts) {
         TtsProvider.NONE -> Unit
+        TtsProvider.ANDROID -> Unit
+        TtsProvider.CLONE -> Unit
         TtsProvider.QWEN, TtsProvider.DOUBAO -> QwenDoubaoConnectionSection(store, synthesis = true)
         TtsProvider.GEMINI -> GeminiConnectionSection(store)
         TtsProvider.MINIMAX -> MiniMaxConnectionSection(store)
@@ -75,6 +91,7 @@ internal fun SpeechApiKeyConnectionSection(
 
 @Composable
 private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: Boolean) {
+    val uiStyle = LocalUiStyle.current
     val settings = store.settings
     val qwen = if (synthesis) settings.tts == TtsProvider.QWEN else settings.asr != AsrProvider.DOUBAO
     val keyField = when {
@@ -103,15 +120,27 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                     stringResource(R.string.speech_region_beijing),
                     stringResource(R.string.speech_region_singapore),
                 )
-                GlassDropdownPreference(
-                    title = stringResource(R.string.speech_region),
-                    items = regionItems,
-                    selectedIndex = config.region.ordinal,
-                    backdrop = currentGlassOverlayBackdrop(),
-                    onSelectedIndexChange = { index ->
-                        SpeechRegion.entries.getOrNull(index)?.let { change(config.copy(region = it)) }
-                    },
-                )
+                if (uiStyle == AppearanceUiStyle.COUI) {
+                    CouiDropdownPreference(
+                        title = stringResource(R.string.speech_region),
+                        items = regionItems,
+                        selectedIndex = config.region.ordinal,
+                        onSelectedIndexChange = { index ->
+                            SpeechRegion.entries.getOrNull(index)?.let { change(config.copy(region = it)) }
+                        },
+                    )
+                    CouiDivider()
+                } else {
+                    GlassDropdownPreference(
+                        title = stringResource(R.string.speech_region),
+                        items = regionItems,
+                        selectedIndex = config.region.ordinal,
+                        backdrop = currentGlassOverlayBackdrop(),
+                        onSelectedIndexChange = { index ->
+                            SpeechRegion.entries.getOrNull(index)?.let { change(config.copy(region = it)) }
+                        },
+                    )
+                }
                 SpeechFieldColumn {
                     SettingsTextField(
                         label = "API Key",
@@ -145,20 +174,42 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
             }
 
             val chevronRotation by animateFloatAsState(if (advanced) 180f else 0f)
-            BasicComponent(
-                title = stringResource(R.string.speech_advanced),
-                endActions = {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandList),
-                        contentDescription = stringResource(
-                            if (advanced) R.string.speech_collapse else R.string.speech_expand,
-                        ),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                        modifier = Modifier.rotate(chevronRotation),
-                    )
-                },
-                onClick = { advanced = !advanced },
-            )
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                val colors = CouiPageDefaults.themeColors()
+                CouiDivider()
+                CouiPreference(
+                    title = stringResource(R.string.speech_advanced),
+                    showChevron = false,
+                    trailing = {
+                        CouiIcon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = stringResource(
+                                if (advanced) R.string.speech_collapse else R.string.speech_expand,
+                            ),
+                            tint = colors.summary,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(chevronRotation),
+                        )
+                    },
+                    onClick = { advanced = !advanced },
+                )
+            } else {
+                BasicComponent(
+                    title = stringResource(R.string.speech_advanced),
+                    endActions = {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = stringResource(
+                                if (advanced) R.string.speech_collapse else R.string.speech_expand,
+                            ),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                            modifier = Modifier.rotate(chevronRotation),
+                        )
+                    },
+                    onClick = { advanced = !advanced },
+                )
+            }
             AnimatedVisibility(visible = advanced) {
                 Column {
                     if (qwen) {
@@ -183,11 +234,20 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                                 else settings.copy(doubaoAsr = config.copy(legacyAuth = enabled)),
                             )
                         }
-                        SwitchPreference(
-                            title = stringResource(R.string.speech_legacy_auth),
-                            checked = config.legacyAuth,
-                            onCheckedChange = onLegacyChange,
-                        )
+                        if (uiStyle == AppearanceUiStyle.COUI) {
+                            CouiDivider()
+                            CouiSwitchPreference(
+                                title = stringResource(R.string.speech_legacy_auth),
+                                checked = config.legacyAuth,
+                                onCheckedChange = onLegacyChange,
+                            )
+                        } else {
+                            SwitchPreference(
+                                title = stringResource(R.string.speech_legacy_auth),
+                                checked = config.legacyAuth,
+                                onCheckedChange = onLegacyChange,
+                            )
+                        }
                         SpeechFieldColumn {
                             SettingsTextField(
                                 label = stringResource(R.string.speech_base_url),
@@ -196,6 +256,16 @@ private fun QwenDoubaoConnectionSection(store: SpeechSettingsStore, synthesis: B
                                     store.edit(
                                         if (synthesis) settings.copy(doubaoTts = config.copy(baseUrl = value.trim()))
                                         else settings.copy(doubaoAsr = config.copy(baseUrl = value.trim())),
+                                    )
+                                },
+                            )
+                            SettingsTextField(
+                                label = stringResource(R.string.speech_resource_id_hint),
+                                value = config.resourceId,
+                                onChange = { value ->
+                                    store.edit(
+                                        if (synthesis) settings.copy(doubaoTts = config.copy(resourceId = value.trim()))
+                                        else settings.copy(doubaoAsr = config.copy(resourceId = value.trim())),
                                     )
                                 },
                             )

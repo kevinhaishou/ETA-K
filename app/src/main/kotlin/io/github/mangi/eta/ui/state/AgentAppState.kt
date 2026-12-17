@@ -1,9 +1,11 @@
 package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
-
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +70,8 @@ import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.model.contentMatches
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -90,6 +94,8 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
+import io.github.mangi.eta.agent.media.AgentImageCodec
 
 internal class AgentAppState(
     context: Context,
@@ -384,6 +390,9 @@ internal class AgentAppState(
     private fun defaultReasoningEffort(
         capabilities: ModelReasoningCapabilities? = currentReasoningCapabilities,
     ): ReasoningEffort {
+        if (!agentBooleanForUi(Prefs.Keys.AGENT_THINKING_ENABLED)) {
+            return capabilities?.normalize(ReasoningEffort.OFF) ?: ReasoningEffort.OFF
+        }
         val requested = Prefs.defaultReasoningEffort(Prefs.localAgentPreferences())
         return capabilities?.normalize(requested) ?: requested
     }
@@ -391,7 +400,9 @@ internal class AgentAppState(
     private fun observeDefaultReasoningPreferences() {
         val prefs = Prefs.localAgentPreferences() ?: return
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key != Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT) {
+            if (key != Prefs.Keys.AGENT_THINKING_ENABLED &&
+                key != Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT
+            ) {
                 return@OnSharedPreferenceChangeListener
             }
             scope.launch(Dispatchers.Main.immediate) {
@@ -440,10 +451,16 @@ internal class AgentAppState(
         }
     }
 
-    suspend fun exportBackup(output: OutputStream): EtaBackupSummary =
-        EtaBackupRepository.export(appContext, output)
+    suspend fun exportBackup(
+        output: OutputStream,
+        onProgressPhase: (String) -> Unit = {},
+    ): EtaBackupSummary =
+        EtaBackupRepository.export(appContext, output, onProgressPhase)
 
-    suspend fun importBackup(input: InputStream): EtaBackupSummary {
+    suspend fun importBackup(
+        input: InputStream,
+        onProgressPhase: (String) -> Unit = {},
+    ): EtaBackupSummary {
         val locallyBusy = withContext(Dispatchers.Main.immediate) {
             branchingConversationId != null || runStore.hasActiveRuns || conversationsById.values.any { it.isStreaming }
         }
@@ -478,7 +495,7 @@ internal class AgentAppState(
             pendingPersistence?.join()
             return conversationLoadMutex.withLock {
                 try {
-                    val summary = EtaBackupRepository.import(appContext, input, onCommitted = { imported = true })
+                    val summary = EtaBackupRepository.import(appContext, input, onCommitted = { imported = true }, onProgressPhase = onProgressPhase)
                     reloadConversationsAfterBackup()
                     reloaded = true
                     summary
@@ -532,7 +549,7 @@ internal class AgentAppState(
             projects = snapshot.projects
             draftProjectId = null
             conversationPersistence = AgentConversationPersistence(snapshot)
-            attachmentController.invalidatePendingOwner()
+            fileAttachmentOwnerVersion += 1
             currentDraftReasoningCustomized = false
             homeState = selectedConversationId
                 ?.let(conversationsById::get)
@@ -870,6 +887,18 @@ internal class AgentAppState(
     suspend fun openAssistantConversation(conversationKey: String): Boolean =
         openArchivedConversation(AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE, conversationKey)
 
+    /**
+     * 从定时任务的运行时间线打开那一次运行的会话。
+     *
+     * 复用 [openArchivedConversation]：先导入归档再选中会话。定时任务运行在独立会话键下，
+     * 因此这里只按 scheduled_task 来源与归档键定位，不干扰主聊天。
+     */
+    suspend fun openScheduledTaskRun(archiveConversationKey: String): Boolean =
+        openArchivedConversation(
+            source = AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE,
+            conversationKey = archiveConversationKey,
+        )
+
     /** 打开外部入口按 [source] 与 [conversationKey] 归档的会话；先导入尚未入库的归档结果。 */
     suspend fun openArchivedConversation(source: String, conversationKey: String): Boolean {
         if (source.isBlank() || conversationKey.isBlank()) return false
@@ -1125,7 +1154,7 @@ internal class AgentAppState(
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
-        attachmentController.invalidatePendingOwner()
+        fileAttachmentOwnerVersion += 1
         currentDraftReasoningCustomized = false
         selectedConversationId = conversationId
         homeState = state
@@ -1342,10 +1371,9 @@ internal class AgentAppState(
         isLoadingConversation = false
         conversationLoadFailed = false
         if (homeState.messageEdit != null) cancelMessageEdit()
-        attachmentController.invalidatePendingOwner()
+        fileAttachmentOwnerVersion += 1
         currentDraftReasoningCustomized = false
         selectedConversationId = null
-        draftProjectId = validProjectId
         homeState = emptyChatState(defaultReasoningEffort())
         refreshConversationModel()
         conversationPaneState = conversationPaneState.copy(
@@ -1733,6 +1761,23 @@ internal class AgentAppState(
         },
     )
 
+    /**
+     * 把富内容卡片整理出的文本填进输入框（只填不发）。
+     *
+     * 用 inputSyncVersion 触发输入框重建，focusInputOnSync=false 避免抢焦点把人踢出当前浏览位置。
+     */
+    fun fillDraft(text: String) {
+        if (text.isBlank()) return
+        val current = homeState
+        updateCurrentConversation(
+            current.copy(
+                input = text,
+                inputSyncVersion = current.inputSyncVersion + 1,
+                focusInputOnSync = false,
+            ),
+        )
+    }
+
     fun sendCurrentMessage(submittedText: String? = null) {
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = false)
     }
@@ -2100,6 +2145,33 @@ internal class AgentAppState(
         )
     }
 
+    /** 引用某条消息继续追问：把引用片段追加在草稿之前，保留已有草稿、不自动发送。 */
+    fun quoteMessage(messageId: String, excerpt: String? = null) {
+        val content = when (val message = homeState.messages.firstOrNull { it.id == messageId }) {
+            is UserMessageUi -> message.content
+            is AgentMessageUi -> message.content
+            else -> return
+        }.trim()
+        if (content.isEmpty()) return
+        // 优先用选区文本；没有选区时取首段。引用保持一行、最多 120 字
+        val plain = excerpt?.trim()?.takeIf { it.isNotEmpty() }
+            ?: content.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
+        val excerpt = plain.take(120).trimEnd()
+        val quoted = "> " + excerpt + if (plain.length > excerpt.length) "…" else ""
+        val draft = homeState.input
+        val next = if (draft.isBlank()) "$quoted\n\n" else "$quoted\n\n$draft"
+        updateCurrentConversation(
+            homeState.copy(
+                input = next,
+                inputSyncVersion = homeState.inputSyncVersion + 1,
+                focusInputOnSync = false,
+            ),
+        )
+    }
+
     fun beginMessageEdit(messageId: String) {
         if (homeState.isStreaming || homeState.messageEdit != null || isBranchingCurrentConversation) return
         if (homeState.roleplay != null) {
@@ -2212,7 +2284,7 @@ internal class AgentAppState(
             conversationsById = conversationsById - conversationId
             conversationTitles = conversationTitles - conversationId
             conversationUpdatedAt = conversationUpdatedAt - conversationId
-            attachmentController.invalidatePendingOwner()
+            fileAttachmentOwnerVersion += 1
             currentDraftReasoningCustomized = false
             selectedConversationId = null
             homeState = emptyChatState(defaultReasoningEffort())
@@ -2277,11 +2349,10 @@ internal class AgentAppState(
             images = images,
             history = boundary.historyPrefix,
             userHistoryMessage = userHistoryMessage,
-            messages = keptMessages,
+            messages = homeState.messages.take(boundary.userMessageIndex + 1),
             state = homeState.copy(
                 history = boundary.historyPrefix,
                 journal = boundary.journalPrefix,
-                roleplayMessages = trimmedRoleplay,
             ),
             reasoningEffort = homeState.reasoningEffort,
         )
@@ -2505,9 +2576,83 @@ internal class AgentAppState(
         ).show()
     }
 
-    fun attachImage(uri: String) = attachmentController.attachImage(uri)
+    fun attachImage(uri: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val staged = AgentImageCodec.stageAttachment(
+                    context = appContext,
+                    value = uri,
+                    source = "user_attach",
+                )
+                val image = when (staged) {
+                    is AgentImageCodec.StageResult.Success -> staged.image
+                    AgentImageCodec.StageResult.InsufficientStorage -> {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                appContext,
+                                appContext.getString(R.string.capability_import_insufficient_storage),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        return@launch
+                    }
+                    AgentImageCodec.StageResult.InvalidImage -> {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                appContext,
+                                appContext.getString(R.string.state_ui_unable_to_read_this_image_please_try_again_or_us_d94978),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        return@launch
+                    }
+                }
+                val preview = AgentImageCodec.previewFromReference(appContext, image)
+                if (preview == null) {
+                    deleteStagedAttachmentIfLocal(image.reference)
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            appContext,
+                            appContext.getString(R.string.state_ui_unable_to_read_this_image_please_try_again_or_us_d94978),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    return@launch
+                }
+                val pending = PendingImageUi(
+                    id = "img-${UUID.randomUUID()}",
+                    // 后续发送直接对私有暂存文件开只读 fd 零拷贝传输，既脱离 Photo Picker URI 生命周期，
+                    // 也不在 UI 堆内存中囤积整张原图的 Base64。
+                    uri = image.reference,
+                    dataUrl = preview.reference,
+                    mimeType = image.mimeType,
+                )
+                withContext(Dispatchers.Main) {
+                    updateCurrentConversation(homeState.copy(pendingImages = homeState.pendingImages + pending))
+                }
+            } finally {
+                val selectedUri = Uri.parse(uri)
+                if (selectedUri.scheme == ContentResolver.SCHEME_CONTENT) {
+                    runCatching {
+                        appContext.contentResolver.releasePersistableUriPermission(
+                            selectedUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                }
+            }
+        }
+    }
 
-    fun removePendingImage(id: String) = attachmentController.removePendingImage(id)
+    private fun deleteStagedAttachmentIfLocal(reference: String) {
+        if (reference.startsWith("/")) {
+            runCatching { File(reference).delete() }
+        }
+    }
+
+    fun removePendingImage(id: String) {
+        updateCurrentConversation(homeState.copy(pendingImages = homeState.pendingImages.filterNot { it.id == id }))
+    }
 
     fun attachFiles(uris: List<String>) = attachmentController.attachFiles(uris)
 
@@ -2517,7 +2662,227 @@ internal class AgentAppState(
 
     fun removePendingFileReference(id: String) = attachmentController.removePendingFileReference(id)
 
-    fun acceptSharedContent(request: IncomingShareRequest) = attachmentController.acceptSharedContent(request)
+    fun acceptSharedContent(request: IncomingShareRequest) {
+        val canReuseCurrentDraft = homeState.isConversationLoaded &&
+            homeState.roleplay == null &&
+            selectedConversationId?.isReadOnlyExternalArchiveConversation() != true &&
+            homeState.messages.isEmpty() &&
+            !homeState.hasEarlierMessages &&
+            !homeState.isStreaming &&
+            !homeState.isCompacting &&
+            homeState.messageEdit == null &&
+            homeState.input.isBlank() &&
+            homeState.pendingImages.isEmpty() &&
+            homeState.pendingFileReferences.isEmpty() &&
+            homeState.queuedMessages.isEmpty()
+        if (!canReuseCurrentDraft) {
+            createConversation()
+        }
+        request.text?.takeIf(String::isNotBlank)?.let { sharedText ->
+            val mergedInput = when {
+                homeState.input.isBlank() -> sharedText
+                else -> homeState.input.trimEnd() + "\n" + sharedText
+            }
+            updateCurrentConversation(
+                homeState.copy(
+                    input = mergedInput,
+                    inputSyncVersion = homeState.inputSyncVersion + 1,
+                    focusInputOnSync = false,
+                ),
+                updateTimestamp = false,
+            )
+        }
+        if (request.uris.isEmpty()) return
+        val ownerVersion = fileAttachmentOwnerVersion
+        scope.launch(Dispatchers.IO) {
+            val gateway = AgentFileReferenceGateway(appContext, AndroidAgentLogger)
+            val resolvedImages = mutableListOf<PendingImageUi>()
+            val resolvedFileReferences = mutableListOf<AgentFileReference>()
+            val failures = mutableListOf<AgentFileReferenceGateway.Error>()
+            request.uris.forEach { rawUri ->
+                val uri = Uri.parse(rawUri)
+                if (isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
+                    when (
+                        val staged = AgentImageCodec.stageAttachment(
+                            context = appContext,
+                            value = rawUri,
+                            source = "user_attach",
+                        )
+                    ) {
+                        is AgentImageCodec.StageResult.Success -> {
+                            val preview = AgentImageCodec.previewFromReference(appContext, staged.image)
+                            if (preview != null) {
+                                resolvedImages += PendingImageUi(
+                                    id = "img-${UUID.randomUUID()}",
+                                    uri = staged.image.reference,
+                                    dataUrl = preview.reference,
+                                    mimeType = staged.image.mimeType,
+                                )
+                                return@forEach
+                            }
+                            deleteStagedAttachmentIfLocal(staged.image.reference)
+                        }
+                        AgentImageCodec.StageResult.InsufficientStorage -> {
+                            failures += AgentFileReferenceGateway.Error.InsufficientStorage
+                            return@forEach
+                        }
+                        AgentImageCodec.StageResult.InvalidImage -> Unit
+                    }
+                }
+                when (val resolution = resolveSharedFileUri(gateway, uri)) {
+                    is AgentFileReferenceGateway.Resolution.Success -> resolvedFileReferences += resolution.reference
+                    is AgentFileReferenceGateway.Resolution.Failure -> failures += resolution.error
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (ownerVersion != fileAttachmentOwnerVersion) {
+                    Toast.makeText(
+                        appContext,
+                        appContext.getString(R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@withContext
+                }
+                val existingPaths = homeState.pendingFileReferences
+                    .mapTo(mutableSetOf()) { it.reference.absolutePath }
+                val fileAdditions = resolvedFileReferences
+                    .distinctBy { it.absolutePath }
+                    .filter { existingPaths.add(it.absolutePath) }
+                    .map { reference ->
+                        PendingFileReferenceUi(
+                            id = "file-${UUID.randomUUID()}",
+                            reference = reference,
+                        )
+                    }
+                if (resolvedImages.isNotEmpty() || fileAdditions.isNotEmpty()) {
+                    updateCurrentConversation(
+                        homeState.copy(
+                            pendingImages = homeState.pendingImages + resolvedImages,
+                            pendingFileReferences = homeState.pendingFileReferences + fileAdditions,
+                        ),
+                        updateTimestamp = false,
+                    )
+                }
+                val addedCount = resolvedImages.size + fileAdditions.size
+                val message = when {
+                    failures.size == 1 && addedCount == 0 -> failures.single().userMessage
+                    failures.isNotEmpty() -> appContext.resources.getQuantityString(
+                        R.plurals.file_references_added_with_failures,
+                        failures.size,
+                        addedCount,
+                        failures.size,
+                    )
+                    addedCount == 0 && resolvedFileReferences.isNotEmpty() ->
+                        appContext.getString(R.string.state_ui_the_selected_path_has_been_added_42b432)
+                    else -> null
+                }
+                if (message != null) {
+                    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun isSharedImageCandidate(
+        uri: Uri,
+        intentMimeType: String?,
+        isSingleUri: Boolean,
+    ): Boolean {
+        val resolverType = if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+        } else {
+            null
+        }
+        if (resolverType != null && resolverType != "*/*" && resolverType != "application/octet-stream") {
+            return resolverType.startsWith("image/", ignoreCase = true)
+        }
+        val path = uri.lastPathSegment ?: uri.path.orEmpty()
+        val extension = path.substringAfterLast('.', "").lowercase()
+        if (extension in SHARED_IMAGE_EXTENSIONS) return true
+        return isSingleUri && intentMimeType?.startsWith("image/", ignoreCase = true) == true
+    }
+
+    private fun resolveSharedFileUri(
+        gateway: AgentFileReferenceGateway,
+        uri: Uri,
+    ): AgentFileReferenceGateway.Resolution = when (uri.scheme) {
+        ContentResolver.SCHEME_FILE -> gateway.resolveAbsolutePath(
+            rawPath = uri.path.orEmpty(),
+            expectedKind = AgentFileReferenceKind.File,
+        )
+        else -> gateway.resolveDocumentUri(
+            uri = uri,
+            expectedKind = AgentFileReferenceKind.File,
+        )
+    }
+
+    private fun resolveAndAttachFileReferences(
+        resolver: () -> List<AgentFileReferenceGateway.Resolution>,
+    ) {
+        val ownerVersion = fileAttachmentOwnerVersion
+        scope.launch(Dispatchers.IO) {
+            val resolutions = resolver()
+            val references = resolutions.mapNotNull { resolution ->
+                (resolution as? AgentFileReferenceGateway.Resolution.Success)?.reference
+            }
+            val failures = resolutions.mapNotNull { resolution ->
+                (resolution as? AgentFileReferenceGateway.Resolution.Failure)?.error
+            }
+            withContext(Dispatchers.Main) {
+                if (ownerVersion != fileAttachmentOwnerVersion) {
+                    Toast.makeText(appContext, appContext.getString(R.string.state_ui_conversation_switched_selected_path_not_added_5bf91e), Toast.LENGTH_SHORT).show()
+                    return@withContext
+                }
+                val existingPaths = homeState.pendingFileReferences
+                    .mapTo(mutableSetOf()) { it.reference.absolutePath }
+                val additions = references
+                    .distinctBy { it.absolutePath }
+                    .filter { existingPaths.add(it.absolutePath) }
+                    .map { reference ->
+                        PendingFileReferenceUi(
+                            id = "file-${UUID.randomUUID()}",
+                            reference = reference,
+                        )
+                    }
+                if (additions.isNotEmpty()) {
+                    updateCurrentConversation(
+                        homeState.copy(
+                            pendingFileReferences = homeState.pendingFileReferences + additions
+                        )
+                    )
+                }
+                val message = when {
+                    failures.size == 1 && references.isEmpty() -> failures.single().userMessage
+                    failures.isNotEmpty() -> appContext.resources.getQuantityString(
+                        R.plurals.file_references_added_with_failures,
+                        failures.size,
+                        additions.size,
+                        failures.size,
+                    )
+                    additions.isEmpty() -> appContext.getString(R.string.state_ui_the_selected_path_has_been_added_42b432)
+                    else -> null
+                }
+                if (message != null) {
+                    Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private val AgentFileReferenceGateway.Error.userMessage: String
+        get() = when (this) {
+            AgentFileReferenceGateway.Error.UnsupportedDocumentProvider ->
+                appContext.getString(R.string.capability_import_denied)
+            AgentFileReferenceGateway.Error.InvalidPath -> appContext.getString(R.string.state_ui_please_enter_a_valid_absolute_path_6afeb4)
+            AgentFileReferenceGateway.Error.PathNotFound -> appContext.getString(R.string.state_ui_the_path_does_not_exist_or_is_no_longer_accessib_a9776e)
+            AgentFileReferenceGateway.Error.UnsupportedFileType -> appContext.getString(R.string.state_ui_only_supports_normal_files_and_folders_4adea0)
+            AgentFileReferenceGateway.Error.TypeMismatch -> appContext.getString(R.string.state_ui_the_selected_project_type_does_not_match_3a5c49)
+            AgentFileReferenceGateway.Error.RootUnavailable -> appContext.getString(R.string.state_ui_root_is_not_available_and_the_path_cannot_be_ver_fc4c81)
+            AgentFileReferenceGateway.Error.AccessDenied -> appContext.getString(R.string.capability_import_denied)
+            AgentFileReferenceGateway.Error.ImportFailed -> appContext.getString(R.string.capability_import_failed)
+            AgentFileReferenceGateway.Error.InsufficientStorage -> appContext.getString(R.string.capability_import_insufficient_storage)
+            AgentFileReferenceGateway.Error.ValidationTimedOut -> appContext.getString(R.string.state_ui_path_verification_timed_out_please_try_again_703687)
+        }
 
     fun stopCurrentRun() {
         val runId = runStore.activeRunId(selectedConversationId) ?: return

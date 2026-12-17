@@ -1,6 +1,23 @@
 package io.github.mangi.eta.ui.screens.subagent
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,24 +42,75 @@ import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import io.github.mangi.eta.ui.components.FooterHint
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.ListEmptyState
+import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
+import io.github.mangi.eta.ui.components.MiuixTopBarActionButton
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
-import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.coui.CouiBottomSheet
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
+import io.github.mangi.eta.ui.components.coui.CouiPanelDefaults
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiPreferenceGroup
+import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiSwitchPreference
+import io.github.mangi.eta.ui.components.coui.CouiTextField
+import io.github.mangi.eta.ui.components.coui.CouiTopAppBarIconButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Add
+import kotlinx.coroutines.Dispatchers
+import io.github.mangi.eta.ui.components.FooterHint
+import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.agent.subagent.SubagentProfile
+import io.github.mangi.eta.agent.subagent.SubagentProfileCatalog
+private class CustomSubagentDraft(
+    val originalName: String? = null,
+    name: String = "",
+    description: String = "",
+    whenToUse: String = "",
+    toolsText: String = "",
+    val disallowedTools: List<String> = emptyList(),
+    val overrideBuiltin: Boolean = false,
+    prompt: String = "",
+) {
+    val name = TextFieldState(name)
+    val description = TextFieldState(description)
+    val whenToUse = TextFieldState(whenToUse)
+    val toolsText = TextFieldState(toolsText)
+    val prompt = TextFieldState(prompt)
+}
 
 @Composable
 internal fun SubagentSettingsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     val agentPrefs = remember { Prefs.localAgentPreferences() }
     val defaultEnabled = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED)
     var subagentEnabled by remember(agentPrefs) {
@@ -52,8 +123,17 @@ internal fun SubagentSettingsScreen(
     val subagentSettings by RuntimeConfigRepository.subagentSettingsFlow()
         .collectAsStateWithLifecycle(initialValue = SubagentSettings())
 
+    var customProfiles by remember { mutableStateOf<List<SubagentProfile>>(emptyList()) }
+    fun reloadCustomProfiles() {
+        scope.launch {
+            customProfiles = withContext(Dispatchers.IO) {
+                SubagentProfileCatalog.listCustom()
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
+        reloadCustomProfiles()
     }
 
     val pickerState = remember(providers, primaryProviderId, primaryModelId) {
@@ -65,7 +145,7 @@ internal fun SubagentSettingsScreen(
         }
     }
     val primaryModelName = pickerState.selectedModel?.displayName
-    val modelSummary = when {
+    val secondarySummary = when {
         resolvedSecondary != null -> {
             val providerDisplayName = BuiltinProviders.defaultNameRes(
                 resolvedSecondary.provider.id,
@@ -122,6 +202,16 @@ internal fun SubagentSettingsScreen(
     }
 
     var showModelSheet by remember { mutableStateOf(false) }
+    var inspectedProfile by remember { mutableStateOf<SubagentProfile?>(null) }
+    var retainedProfile by remember { mutableStateOf<SubagentProfile?>(null) }
+    if (inspectedProfile != null) retainedProfile = inspectedProfile
+    var editorDraft by remember { mutableStateOf<CustomSubagentDraft?>(null) }
+    var retainedDraft by remember { mutableStateOf<CustomSubagentDraft?>(null) }
+    if (editorDraft != null) retainedDraft = editorDraft
+    var editorError by remember { mutableStateOf<String?>(null) }
+    var deleteTargetProfile by remember { mutableStateOf<SubagentProfile?>(null) }
+    var retainedDeleteTarget by remember { mutableStateOf<SubagentProfile?>(null) }
+    if (deleteTargetProfile != null) retainedDeleteTarget = deleteTargetProfile
 
     val onToggleSubagent: (Boolean) -> Unit = { checked ->
         val targetPrefs = agentPrefs
@@ -159,41 +249,593 @@ internal fun SubagentSettingsScreen(
             )
         }
     }
+    val onEffortChange: (Int) -> Unit = { index ->
+        val chosen = effortOptions.getOrNull(index)
+        scope.launch {
+            RuntimeConfigRepository.setSubagentSettings(
+                subagentSettings.copy(reasoningEffort = chosen?.wireValue),
+            )
+        }
+    }
+    val onStartEditProfile: (SubagentProfile) -> Unit = { profile ->
+        val toolsText = profile.explicitTools
+            ?.takeUnless { it == setOf("*") }
+            ?.joinToString(", ")
+            .orEmpty()
+        inspectedProfile = null
+        editorError = null
+        editorDraft = CustomSubagentDraft(
+            originalName = profile.name,
+            name = profile.name,
+            description = profile.summary,
+            whenToUse = profile.whenToUse.takeUnless { it == profile.summary }.orEmpty(),
+            toolsText = toolsText,
+            disallowedTools = profile.disallowedTools.toList(),
+            overrideBuiltin = profile.override,
+            prompt = profile.roleInstruction,
+        )
+    }
+    val onRequestDeleteProfile: (SubagentProfile) -> Unit = { profile ->
+        inspectedProfile = null
+        deleteTargetProfile = profile
+    }
+    val onConfirmDeleteProfile: (SubagentProfile) -> Unit = { profile ->
+        deleteTargetProfile = null
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                SubagentProfileCatalog.deleteCustomProfile(profile.name)
+            }
+            reloadCustomProfiles()
+        }
+    }
+    val onSaveDraft: (CustomSubagentDraft) -> Unit = { activeDraft ->
+        val name = activeDraft.name.text.toString()
+        val description = activeDraft.description.text.toString()
+        val whenToUse = activeDraft.whenToUse.text.toString()
+        val prompt = activeDraft.prompt.text.toString()
+        val tools = activeDraft.toolsText.text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val normalizedNewName = name.trim().lowercase()
+                    val oldName = activeDraft.originalName
+                    if (
+                        normalizedNewName != oldName &&
+                        SubagentProfileCatalog.existsCustomProfile(normalizedNewName)
+                    ) {
+                        throw IllegalArgumentException(
+                            resources.getString(R.string.subagent_settings_name_exists, normalizedNewName),
+                        )
+                    }
+                    val saved = SubagentProfileCatalog.saveCustomProfile(
+                        name = name,
+                        description = description,
+                        whenToUse = whenToUse,
+                        tools = tools,
+                        disallowedTools = activeDraft.disallowedTools,
+                        overrideBuiltin = activeDraft.overrideBuiltin,
+                        prompt = prompt,
+                    )
+                    if (oldName != null && oldName != saved.name) {
+                        SubagentProfileCatalog.deleteCustomProfile(oldName)
+                    }
+                    saved
+                }
+            }
+            result.fold(
+                onSuccess = {
+                    editorDraft = null
+                    editorError = null
+                    reloadCustomProfiles()
+                },
+                onFailure = { error ->
+                    editorError = error.message ?: resources.getString(R.string.subagent_settings_save_failed)
+                },
+            )
+        }
+    }
 
     val followPrimaryTitle = stringResource(R.string.subagent_settings_follow_primary)
     val followPrimarySubtitle = primaryModelName?.let {
         stringResource(R.string.subagent_settings_follow_primary_current, it)
     } ?: stringResource(R.string.subagent_settings_follow_primary_hint)
 
-    ScaffoldPage(
-        title = stringResource(R.string.ui_misc_route_subagents),
-        onBack = onBack,
-        overlay = {
-            GlassBottomSheet(
-                show = showModelSheet,
-                backdrop = currentGlassOverlayBackdrop(),
-                progressiveBlur = false,
-                title = stringResource(R.string.subagent_settings_model),
-                onDismissRequest = { showModelSheet = false },
-                insideMargin = DpSize(0.dp, 0.dp),
-            ) { _ ->
-                OptionalModelPickerContent(
-                    pickerState = pickerState,
-                    selectedSecondaryModelId = resolvedSecondary?.model?.id,
-                    followTitle = followPrimaryTitle,
-                    followSubtitle = followPrimarySubtitle,
-                    onSelectModel = onSelectModel,
-                )
-            }
-        },
-    ) {
-        item(key = "general_group") {
-            SmallTitle(stringResource(R.string.subagent_settings_group_general))
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiScaffoldPage(
+                title = stringResource(R.string.ui_misc_route_subagents),
+                onBack = onBack,
+                actions = {
+                    CouiTopAppBarIconButton(
+                        icon = COUIIcons.Add,
+                        contentDescription = stringResource(R.string.subagent_settings_create),
+                        onClick = {
+                            editorError = null
+                            editorDraft = CustomSubagentDraft()
+                        },
+                    )
+                },
+                overlay = {
+                    CouiBottomSheet(
+                        show = showModelSheet,
+                        onDismissRequest = { showModelSheet = false },
+                        title = stringResource(R.string.subagent_settings_model),
+                    ) {
+                        OptionalModelPickerContent(
+                            pickerState = pickerState,
+                            selectedSecondaryModelId = resolvedSecondary?.model?.id,
+                            followTitle = followPrimaryTitle,
+                            followSubtitle = followPrimarySubtitle,
+                            onSelectModel = onSelectModel,
+                        )
+                    }
+
+                    val currentProfile = inspectedProfile ?: retainedProfile
+                    CouiBottomSheet(
+                        show = inspectedProfile != null,
+                        onDismissRequest = { inspectedProfile = null },
+                        title = currentProfile?.name.orEmpty(),
+                        onDismissFinished = { if (inspectedProfile == null) retainedProfile = null },
+                    ) {
+                        if (currentProfile != null) {
+                            SubagentProfileDetailContent(
+                                profile = currentProfile,
+                                onEdit = if (!currentProfile.builtin) {
+                                    { onStartEditProfile(currentProfile) }
+                                } else {
+                                    null
+                                },
+                                onDelete = if (!currentProfile.builtin) {
+                                    { onRequestDeleteProfile(currentProfile) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+
+                    val activeDraft = editorDraft ?: retainedDraft
+                    CouiConfirmDialog(
+                        visible = editorDraft != null,
+                        title = stringResource(
+                            if (activeDraft?.originalName != null) {
+                                R.string.subagent_settings_edit
+                            } else {
+                                R.string.subagent_settings_create
+                            },
+                        ),
+                        message = null,
+                        confirmText = stringResource(R.string.action_save),
+                        onConfirm = { editorDraft?.let(onSaveDraft) },
+                        onDismissRequest = { editorDraft = null },
+                    ) {
+                        if (activeDraft != null) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                CouiTextField(
+                                    state = activeDraft.name,
+                                    label = stringResource(R.string.subagent_settings_field_name),
+                                    singleLine = true,
+                                )
+                                CouiTextField(
+                                    state = activeDraft.description,
+                                    label = stringResource(R.string.subagent_settings_field_description),
+                                    singleLine = true,
+                                )
+                                CouiTextField(
+                                    state = activeDraft.whenToUse,
+                                    label = stringResource(R.string.subagent_settings_field_when_to_use),
+                                    singleLine = true,
+                                )
+                                CouiTextField(
+                                    state = activeDraft.toolsText,
+                                    label = stringResource(R.string.subagent_settings_field_tools),
+                                    singleLine = true,
+                                )
+                                CouiTextField(
+                                    state = activeDraft.prompt,
+                                    label = stringResource(R.string.subagent_settings_field_prompt),
+                                    singleLine = false,
+                                    minLines = 4,
+                                    maxLines = 8,
+                                )
+                                editorError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = StatusError,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val pendingDelete = deleteTargetProfile ?: retainedDeleteTarget
+                    CouiConfirmDialog(
+                        visible = deleteTargetProfile != null,
+                        title = stringResource(R.string.subagent_settings_delete_title),
+                        message = pendingDelete?.let {
+                            stringResource(R.string.subagent_settings_delete_confirm, it.name)
+                        },
+                        confirmText = stringResource(R.string.action_delete),
+                        destructive = true,
+                        onConfirm = { deleteTargetProfile?.let(onConfirmDeleteProfile) },
+                        onDismissRequest = { deleteTargetProfile = null },
+                    )
+                },
             ) {
+                CouiPreferenceGroup(title = stringResource(R.string.subagent_settings_group_general)) {
+                    item {
+                        CouiSwitchPreference(
+                            title = stringResource(R.string.subagent_settings_enable),
+                            checked = subagentEnabled,
+                            enabled = agentPrefs != null,
+                            onCheckedChange = onToggleSubagent,
+                        )
+                    }
+                    item {
+                        CouiPreference(
+                            title = stringResource(R.string.subagent_settings_model),
+                            summary = secondarySummary,
+                            enabled = subagentEnabled,
+                            onClick = { showModelSheet = true },
+                        )
+                    }
+                    if (effortOptions.size > 1) {
+                        item {
+                            CouiDropdownPreference(
+                                title = stringResource(R.string.subagent_settings_reasoning),
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                enabled = subagentEnabled,
+                                onSelectedIndexChange = onEffortChange,
+                            )
+                        }
+                    }
+                }
+
+                CouiPreferenceGroup(title = stringResource(R.string.subagent_settings_group_builtin)) {
+                    SubagentProfile.BUILTIN_PROFILES.forEach { profile ->
+                        item(key = profile.name) {
+                            CouiPreference(
+                                title = profile.name,
+                                summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+                                onClick = { inspectedProfile = profile },
+                            )
+                        }
+                    }
+                }
+
+                CouiPreferenceGroup(title = stringResource(R.string.subagent_settings_group_custom)) {
+                    if (customProfiles.isEmpty()) {
+                        item {
+                            ListEmptyState(
+                                title = stringResource(R.string.subagent_settings_empty_title),
+                                summary = stringResource(R.string.subagent_settings_empty_summary),
+                                icon = Icons.Rounded.JoinLeft,
+                                action = {
+                                    CouiButton(
+                                        text = stringResource(R.string.subagent_settings_create),
+                                        role = CouiButtonRole.Primary,
+                                        onClick = {
+                                            editorError = null
+                                            editorDraft = CustomSubagentDraft()
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    } else {
+                        customProfiles.forEach { profile ->
+                            item(key = profile.name) {
+                                CouiPreference(
+                                    title = profile.name,
+                                    summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+                                    onClick = { inspectedProfile = profile },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                CouiPageBottomSpacer()
+            }
+        }
+
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.ui_misc_route_subagents),
+                onBack = onBack,
+                actions = {
+                    MiuixTopBarActionButton(
+                        icon = MiuixIcons.Symbol.Add,
+                        contentDescription = stringResource(R.string.subagent_settings_create),
+                        onClick = {
+                            editorError = null
+                            editorDraft = CustomSubagentDraft()
+                        },
+                    )
+                },
+                overlay = {
+                    val overlayBackdrop = currentGlassOverlayBackdrop()
+                    GlassBottomSheet(
+                        show = showModelSheet,
+                        backdrop = overlayBackdrop,
+                        title = stringResource(R.string.subagent_settings_model),
+                        onDismissRequest = { showModelSheet = false },
+                        insideMargin = DpSize(0.dp, 0.dp),
+                    ) {
+                        OptionalModelPickerContent(
+                            pickerState = pickerState,
+                            selectedSecondaryModelId = resolvedSecondary?.model?.id,
+                            followTitle = followPrimaryTitle,
+                            followSubtitle = followPrimarySubtitle,
+                            onSelectModel = onSelectModel,
+                        )
+                    }
+
+                    val currentProfile = inspectedProfile ?: retainedProfile
+                    GlassBottomSheet(
+                        show = inspectedProfile != null,
+                        backdrop = overlayBackdrop,
+                        title = currentProfile?.name.orEmpty(),
+                        onDismissRequest = { inspectedProfile = null },
+                        onDismissFinished = { if (inspectedProfile == null) retainedProfile = null },
+                    ) {
+                        if (currentProfile != null) {
+                            SubagentProfileDetailContent(
+                                profile = currentProfile,
+                                onEdit = if (!currentProfile.builtin) {
+                                    { onStartEditProfile(currentProfile) }
+                                } else {
+                                    null
+                                },
+                                onDelete = if (!currentProfile.builtin) {
+                                    { onRequestDeleteProfile(currentProfile) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+
+                    val activeDraft = editorDraft ?: retainedDraft
+                    GlassDialog(
+                        show = editorDraft != null,
+                        backdrop = overlayBackdrop,
+                        title = stringResource(
+                            if (activeDraft?.originalName != null) {
+                                R.string.subagent_settings_edit
+                            } else {
+                                R.string.subagent_settings_create
+                            },
+                        ),
+                        onDismissRequest = { editorDraft = null },
+                        onDismissFinished = { if (editorDraft == null) retainedDraft = null },
+                    ) {
+                        if (activeDraft != null) {
+                            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp)) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f, fill = false)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    GlassTextField(
+                                        state = activeDraft.name,
+                                        lineLimits = TextFieldLineLimits.SingleLine,
+                                        label = stringResource(R.string.subagent_settings_field_name),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GlassTextField(
+                                        state = activeDraft.description,
+                                        lineLimits = TextFieldLineLimits.SingleLine,
+                                        label = stringResource(R.string.subagent_settings_field_description),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GlassTextField(
+                                        state = activeDraft.whenToUse,
+                                        lineLimits = TextFieldLineLimits.SingleLine,
+                                        label = stringResource(R.string.subagent_settings_field_when_to_use),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GlassTextField(
+                                        state = activeDraft.toolsText,
+                                        lineLimits = TextFieldLineLimits.SingleLine,
+                                        label = stringResource(R.string.subagent_settings_field_tools),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    GlassTextField(
+                                        state = activeDraft.prompt,
+                                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
+                                        label = stringResource(R.string.subagent_settings_field_prompt),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    editorError?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = StatusError,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(16.dp))
+                                DialogActions(
+                                    confirmText = stringResource(R.string.action_save),
+                                    onCancel = { editorDraft = null },
+                                    onConfirm = { editorDraft?.let(onSaveDraft) },
+                                )
+                            }
+                        }
+                    }
+
+                    val pendingDelete = deleteTargetProfile ?: retainedDeleteTarget
+                    GlassDialog(
+                        show = deleteTargetProfile != null,
+                        backdrop = overlayBackdrop,
+                        title = stringResource(R.string.subagent_settings_delete_title),
+                        onDismissRequest = { deleteTargetProfile = null },
+                        onDismissFinished = { if (deleteTargetProfile == null) retainedDeleteTarget = null },
+                    ) {
+                        if (pendingDelete != null) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.subagent_settings_delete_confirm,
+                                        pendingDelete.name,
+                                    ),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                                Spacer(modifier = Modifier.height(20.dp))
+                                DialogActions(
+                                    confirmText = stringResource(R.string.action_delete),
+                                    destructive = true,
+                                    onCancel = { deleteTargetProfile = null },
+                                    onConfirm = { deleteTargetProfile?.let(onConfirmDeleteProfile) },
+                                )
+                            }
+                        }
+                    }
+                },
+            ) {
+                item(key = "config_group") {
+                    SmallTitle(stringResource(R.string.subagent_settings_group_general))
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        SwitchPreference(
+                            title = stringResource(R.string.subagent_settings_enable),
+                            checked = subagentEnabled,
+                            enabled = agentPrefs != null,
+                            onCheckedChange = onToggleSubagent,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.subagent_settings_model),
+                            summary = secondarySummary,
+                            enabled = subagentEnabled,
+                            onClick = { showModelSheet = true },
+                        )
+                        if (effortOptions.size > 1) {
+                            GlassDropdownPreference(
+                                title = stringResource(R.string.subagent_settings_reasoning),
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                backdrop = currentGlassOverlayBackdrop(),
+                                enabled = subagentEnabled,
+                                onSelectedIndexChange = onEffortChange,
+                            )
+                        }
+                    }
+                }
+
+                item(key = "builtin_group") {
+                    SmallTitle(stringResource(R.string.subagent_settings_group_builtin))
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        SubagentProfile.BUILTIN_PROFILES.forEach { profile ->
+                            ArrowPreference(
+                                title = profile.name,
+                                summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+                                onClick = { inspectedProfile = profile },
+                            )
+                        }
+                    }
+                }
+
+                item(key = "custom_group") {
+                    SmallTitle(stringResource(R.string.subagent_settings_group_custom))
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        if (customProfiles.isEmpty()) {
+                            ListEmptyState(
+                                title = stringResource(R.string.subagent_settings_empty_title),
+                                summary = stringResource(R.string.subagent_settings_empty_summary),
+                                icon = Icons.Rounded.JoinLeft,
+                                action = {
+                                    TextButton(
+                                        text = stringResource(R.string.subagent_settings_create),
+                                        onClick = {
+                                            editorError = null
+                                            editorDraft = CustomSubagentDraft()
+                                        },
+                                    )
+                                },
+                            )
+                        } else {
+                            customProfiles.forEach { profile ->
+                                ArrowPreference(
+                                    title = profile.name,
+                                    summary = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+                                    onClick = { inspectedProfile = profile },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SubagentProfileDetailContent(
+    profile: SubagentProfile,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val uiStyle = LocalUiStyle.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (uiStyle == AppearanceUiStyle.COUI) {
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = CouiPanelDefaults.contentPadding)
+                        .padding(top = 8.dp, bottom = 24.dp)
+                } else {
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp)
+                },
+            ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = profile.summaryRes?.let { stringResource(it) } ?: profile.summary,
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = if (profile.builtin) profile.whenToUse else profile.roleInstruction,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.subagent_settings_tools_label),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 SwitchPreference(
                     title = stringResource(R.string.subagent_settings_enable),
                     checked = subagentEnabled,
@@ -234,37 +876,43 @@ internal fun SubagentSettingsScreen(
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
-                GlassDropdownPreference(
-                    title = stringResource(R.string.subagent_settings_max_concurrent),
-                    items = concurrentLabels,
-                    selectedIndex = selectedConcurrentIndex,
-                    backdrop = dropdownBackdrop,
-                    enabled = subagentEnabled,
-                    onSelectedIndexChange = { index ->
-                        val chosen = concurrentOptions.getOrNull(index) ?: SubagentSettings.DEFAULT_MAX_CONCURRENT
-                        scope.launch {
-                            RuntimeConfigRepository.setSubagentSettings(
-                                subagentSettings.copy(maxConcurrent = chosen),
-                            )
-                        }
-                    },
-                )
-                GlassDropdownPreference(
-                    title = stringResource(R.string.subagent_settings_max_steps),
-                    items = maxStepsLabels,
-                    selectedIndex = selectedMaxStepsIndex,
-                    backdrop = dropdownBackdrop,
-                    enabled = subagentEnabled,
-                    onSelectedIndexChange = { index ->
-                        val chosen = maxStepsOptions.getOrNull(index) ?: SubagentSettings.DEFAULT_MAX_STEPS
-                        scope.launch {
-                            RuntimeConfigRepository.setSubagentSettings(
-                                subagentSettings.copy(maxSteps = chosen),
-                            )
-                        }
-                    },
-                )
-            }
+                if (onDelete != null) {
+                    if (uiStyle == AppearanceUiStyle.COUI) {
+                        CouiButton(
+                            text = stringResource(R.string.action_delete),
+                            onClick = onDelete,
+                            role = CouiButtonRole.Destructive,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        TextButton(
+                            text = stringResource(R.string.action_delete),
+                            onClick = onDelete,
+                            colors = ButtonDefaults.textButtonColors(
+                                textColor = StatusError,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (onEdit != null) {
+                    if (uiStyle == AppearanceUiStyle.COUI) {
+                        CouiButton(
+                            text = stringResource(R.string.action_edit),
+                            onClick = onEdit,
+                            role = CouiButtonRole.Primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        TextButton(
+                            text = stringResource(R.string.action_edit),
+                            onClick = onEdit,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                }
             FooterHint(text = stringResource(R.string.subagent_settings_footer_hint))
         }
     }

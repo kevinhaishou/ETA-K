@@ -30,9 +30,15 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.repository.catalog.RemoteModelCatalog
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiBottomSheet
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
+import io.github.mangi.eta.ui.components.coui.CouiSearchBarBox
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassOverlayFieldBackgroundColor
 import io.github.mangi.eta.ui.model.ModelSearchQuery
+import io.github.suqi8.coui.kmp.basic.Checkbox as CouiCheckbox
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.InputField
@@ -43,6 +49,7 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 
 /** 一次拉取的待选结果；确认时保留连接和账号绑定，避免将过期目录写到另一连接。 */
 internal data class RemoteModelImport(
@@ -64,25 +71,48 @@ internal fun RemoteModelImportSheet(
     } else {
         stringResource(R.string.remote_model_import_pick_hint)
     }
-    GlassBottomSheet(
-        show = pending != null,
-        backdrop = currentGlassOverlayBackdrop(),
-        progressiveBlur = false,
-        title = stringResource(R.string.remote_model_import_title),
-        onDismissRequest = onDismissRequest,
-        onDismissFinished = { if (pending == null) shown = null },
-        insideMargin = DpSize(0.dp, 0.dp),
-    ) { _ ->
-        shown?.let { current ->
-            key(current) {
-                RemoteModelImportContent(
-                    pending = current,
-                    selected = selected,
-                    onSelectionChange = { selected = it },
-                    confirmText = confirmText,
-                    onConfirm = { selected -> onConfirm(current, selected) },
-                )
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiBottomSheet(
+                show = pending != null,
+                onDismissRequest = onDismissRequest,
+                title = stringResource(R.string.remote_model_import_title),
+                onDismissFinished = { if (pending == null) shown = null },
+            ) {
+                shown?.let { current ->
+                    key(current) {
+                        RemoteModelImportContent(
+                            pending = current,
+                            selected = selected,
+                            onSelectionChange = { selected = it },
+                            confirmText = confirmText,
+                            onConfirm = { selected -> onConfirm(current, selected) },
+                        )
+                    }
+                }
             }
+        }
+        AppearanceUiStyle.MIUIX -> {
+            GlassBottomSheet(
+                show = pending != null,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.remote_model_import_title),
+                onDismissRequest = onDismissRequest,
+                onDismissFinished = { if (pending == null) shown = null },
+                insideMargin = DpSize(0.dp, 0.dp),
+            ) {
+                shown?.let { current ->
+                    key(current) {
+                        RemoteModelImportContent(
+                            pending = current,
+                            selected = selected,
+                            onSelectionChange = { selected = it },
+                            confirmText = confirmText,
+                            onConfirm = { selected -> onConfirm(current, selected) },
+                        )
+                    }
+                }
+                }
         }
     }
 }
@@ -95,6 +125,7 @@ private fun RemoteModelImportContent(
     confirmText: String,
     onConfirm: (Set<String>) -> Unit,
 ) {
+    val uiStyle = LocalUiStyle.current
     val candidates = pending.candidates
     var query by remember { mutableStateOf("") }
     val visible = remember(candidates, query) {
@@ -130,15 +161,47 @@ private fun RemoteModelImportContent(
             val toggleText = stringResource(
                 if (allVisibleSelected) R.string.page_select_none_ba20eb else R.string.page_select_all_3e44b2,
             )
-            TextButton(
-                text = toggleText,
-                onClick = toggleAll,
-                enabled = visible.isNotEmpty(),
-                minWidth = 0.dp,
-                minHeight = 32.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            if (uiStyle == AppearanceUiStyle.COUI) {
+                CouiButton(
+                    text = toggleText,
+                    onClick = toggleAll,
+                    enabled = visible.isNotEmpty(),
+                    role = CouiButtonRole.Primary,
+                    minHeight = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            } else {
+                TextButton(
+                    text = toggleText,
+                    onClick = toggleAll,
+                    enabled = visible.isNotEmpty(),
+                    minWidth = 0.dp,
+                    minHeight = 32.dp,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (uiStyle == AppearanceUiStyle.COUI) {
+            CouiSearchBarBox(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.ui_search_model_df5586),
             )
+        } else {
+            InputField(
+                query = query,
+                onQueryChange = { query = it },
+                onSearch = {},
+                expanded = false,
+                onExpandedChange = {},
+                label = stringResource(R.string.ui_search_model_df5586),
+                color = glassOverlayFieldBackgroundColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 6.dp),
+                    )
         }
         InputField(
             query = query,
@@ -183,17 +246,27 @@ private fun RemoteModelImportContent(
                 )
             }
         }
-        TextButton(
-            text = confirmText,
-            onClick = { onConfirm(selected) },
-            enabled = selected.isNotEmpty(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = 12.dp),
-        )
-    }
+        if (uiStyle == AppearanceUiStyle.COUI) {
+            CouiButton(
+                text = confirmText,
+                onClick = { onConfirm(selected) },
+                enabled = selected.isNotEmpty(),
+                role = CouiButtonRole.Primary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        } else {
+            TextButton(
+                text = confirmText,
+                onClick = { onConfirm(selected) },
+                enabled = selected.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
+            )
+        }
+        }
 }
 
 @Composable
@@ -231,9 +304,20 @@ private fun RemoteModelRow(
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Checkbox(
-            state = if (checked) ToggleableState.On else ToggleableState.Off,
-            onClick = onToggle,
-        )
-    }
+        when (LocalUiStyle.current) {
+            AppearanceUiStyle.COUI -> {
+                CouiCheckbox(
+                    modifier = Modifier,
+                    state = if (checked) ToggleableState.On else ToggleableState.Off,
+                    onClick = null,
+                )
+            }
+            AppearanceUiStyle.MIUIX -> {
+                Checkbox(
+                    state = if (checked) ToggleableState.On else ToggleableState.Off,
+                    onClick = onToggle,
+                )
+            }
+        }
+        }
 }

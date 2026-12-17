@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.components.pane
 
 import androidx.compose.ui.util.fastCoerceIn
+
 internal data class ConversationPaneMotion(
     val progress: Float,
     val foregroundOffset: Float,
