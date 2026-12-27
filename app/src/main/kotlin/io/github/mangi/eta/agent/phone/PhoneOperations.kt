@@ -46,8 +46,13 @@ internal object PhoneOperations {
                     "set_alarm_enabled",
                     "delete_alarm" ->
                         ClockOperations(access, userId ?: 0, markMutation).execute(tool, args)
+                    "read_note" ->
+                        if (android.os.Build.MANUFACTURER.equals("HONOR", ignoreCase = true)) {
+                            NativePersonalQueries(access, userId ?: 0, honorNotepad = true).readHonorNote(args)
+                        } else {
+                            NoteOperations(access, userId ?: 0, access.callerPackage, markMutation).execute(tool, args)
+                        }
                     "create_note",
-                    "read_note",
                     "delete_note" ->
                         NoteOperations(
                                 access,

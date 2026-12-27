@@ -146,7 +146,7 @@ internal fun UserTerminalScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
+            .background(io.github.mangi.eta.customization.pageBackgroundColor(MiuixTheme.colorScheme.surface))
             .horizontalCutoutPadding()
             .imePadding()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),

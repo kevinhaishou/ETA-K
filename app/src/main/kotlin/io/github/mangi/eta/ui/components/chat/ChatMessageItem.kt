@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.plugin.runtime.PluginSurfaceAction
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
@@ -91,6 +92,9 @@ import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.markdown.THINKING_LINE_HEIGHT_SP
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.ComposerSentMentionHighlightUi
@@ -126,6 +130,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.EditSelection
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -161,7 +166,12 @@ internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
 internal fun rememberChatImageBitmap(
     source: String,
     maxDimensionPx: Int = 1600,
+    referer: String? = null,
 ): ImageBitmap? {
+    // eta-gallery 的图片是第三方直链，全屏查看器若走本地解码就是一张空白。
+    if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
+        return rememberNetworkImage(source, referer, maxDimensionPx)
+    }
     val cacheKey = remember(source, maxDimensionPx) { "$maxDimensionPx|$source" }
     val cached = remember(cacheKey) {
         chatImageBitmapCache.get(cacheKey)
@@ -257,11 +267,16 @@ internal fun ChatMessageItem(
     messageActionsEnabled: Boolean = true,
     isEditing: Boolean = false,
     onEditMessage: (String) -> Unit = {},
+    onQuoteMessage: (String) -> Unit = {},
+    onPluginMessageAction: (String, String, PluginSurfaceAction) -> Unit = { _, _, _ -> },
     onDeleteMessage: (String) -> Unit = {},
     onRegenerateMessage: (String) -> Unit = {},
+    onResendMessage: (String) -> Unit = {},
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
+    onSubmitUserQuestionReply: ((UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit)? = null,
+    answeredQuestionMessageIds: Set<String> = emptySet(),
 ) {
     when (message) {
         is UserMessageUi -> UserMessageBubble(
@@ -270,6 +285,8 @@ internal fun ChatMessageItem(
             actionsEnabled = messageActionsEnabled,
             isEditing = isEditing,
             onEdit = { onEditMessage(message.id) },
+            onQuote = { onQuoteMessage(message.id) },
+            onResend = { onResendMessage(message.id) },
             onDelete = { onDeleteMessage(message.id) },
             modifier = modifier,
         )
@@ -286,6 +303,8 @@ internal fun ChatMessageItem(
             onDelete = { onDeleteMessage(message.id) },
             onRegenerate = { onRegenerateMessage(message.id) },
             onEdit = { onEditMessage(message.id) },
+            onQuote = { onQuoteMessage(message.id) },
+            onPluginAction = { item -> onPluginMessageAction(message.id, message.content, item) },
             onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
             modifier = modifier,
         )
@@ -347,6 +366,13 @@ internal fun ChatMessageItem(
                 onEditImage = onEditGeneratedImage,
                 modifier = modifier,
             )
+        } else if (message.toolName == AgentUserQuestionToolCatalog.TOOL_NAME) {
+            UserQuestionMessageCard(
+                message = message,
+                answeredLaterInChat = message.id in answeredQuestionMessageIds,
+                onSubmitReply = { spec, reply -> onSubmitUserQuestionReply?.invoke(spec, reply) },
+                modifier = modifier,
+            )
         } else {
             ToolActivityInline(
                 message = message,
@@ -371,9 +397,13 @@ private fun UserMessageBubble(
     actionsEnabled: Boolean,
     isEditing: Boolean,
     onEdit: () -> Unit,
+    onQuote: () -> Unit,
+    onResend: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pluginActions = LocalPluginSurfaces.current.messageActions
+    val runPluginAction = LocalPluginSurfaces.current.runMessageAction
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val tooltipState = rememberTooltipState(isPersistent = true)
@@ -392,6 +422,15 @@ private fun UserMessageBubble(
     val visiblePrompt = remember(message.content) {
         AgentComposerMessageCodec.parse(message.content)
     }
+    val onPluginAction: (PluginSurfaceAction) -> Unit = { item ->
+        runPluginAction(item, message.id, "user", message.content)
+    }
+    // 引用前缀与正文一起存在 content 里；渲染时剥出来做成引言卡片。
+    val quoteSplit = remember(visiblePrompt.request) {
+        ChatQuoteCodec.splitForDisplay(visiblePrompt.request)
+    }
+    val quotedBubble = quoteSplit.first
+    val requestBody = quoteSplit.second
     val sentSkills = remember(visiblePrompt.explicitSkills) {
         visiblePrompt.explicitSkills.map { skill ->
             ComposerSentSkillPillUi(
@@ -414,24 +453,33 @@ private fun UserMessageBubble(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.hasVisibleContent
+    val hasTextBubble = visiblePrompt.hasVisibleContent || quotedBubble != null
     val canCopy = message.content.isNotBlank()
-    val canSelectText = visiblePrompt.request.isNotBlank()
+    val canSelectText = requestBody.isNotBlank()
     val primaryColor = MiuixTheme.colorScheme.primary
-    val formattedRequest = remember(visiblePrompt.request, sentMentions, primaryColor, isDark) {
+    val formattedRequest = remember(requestBody, sentMentions, primaryColor, isDark) {
         buildSentMentionAnnotatedText(
-            text = visiblePrompt.request,
+            text = requestBody,
             highlights = sentMentions,
             accentColor = primaryColor,
             isDark = isDark,
         )
     }
     val bubbleContent: @Composable () -> Unit = {
+        if (quotedBubble != null) {
+            ChatQuoteBubble(
+                quote = quotedBubble,
+                assistantOverlay = assistantOverlay,
+                modifier = Modifier.padding(
+                    bottom = if (requestBody.isNotBlank() || visiblePrompt.fileReferences.isNotEmpty()) 7.dp else 0.dp,
+                ),
+            )
+        }
         if (sentSkills.isNotEmpty()) {
             ChatSkillInvocationPillRow(
                 skills = sentSkills,
                 modifier = Modifier.padding(
-                    bottom = if (visiblePrompt.fileReferences.isNotEmpty() || visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                    bottom = if (visiblePrompt.fileReferences.isNotEmpty() || requestBody.isNotBlank()) 8.dp else 0.dp,
                 ),
             )
         }
@@ -439,11 +487,11 @@ private fun UserMessageBubble(
             SentFileReferenceFlow(
                 references = visiblePrompt.fileReferences,
                 modifier = Modifier.padding(
-                    bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                    bottom = if (requestBody.isNotBlank()) 8.dp else 0.dp,
                 ),
             )
         }
-        if (visiblePrompt.request.isNotBlank()) {
+        if (requestBody.isNotBlank()) {
             // 不在气泡内直接包裹 SelectionContainer，避免长按同时触发 TooltipBox 与系统文本选择工具栏。
             Text(
                 text = formattedRequest,
@@ -505,6 +553,22 @@ private fun UserMessageBubble(
                             )
                         }
                         MessageTooltipAction(
+                            icon = ChatQuoteIcon,
+                            label = stringResource(R.string.chat_quote_action),
+                            onClick = {
+                                tooltipState.dismiss()
+                                onQuote()
+                            },
+                        )
+                        MessageTooltipAction(
+                            icon = MiuixIcons.Symbol.Refresh,
+                            label = stringResource(R.string.chat_resend_action),
+                            onClick = {
+                                tooltipState.dismiss()
+                                onResend()
+                            },
+                        )
+                        MessageTooltipAction(
                             icon = MiuixIcons.Symbol.Edit,
                             label = stringResource(R.string.ui_edit_a7f814),
                             onClick = {
@@ -520,6 +584,16 @@ private fun UserMessageBubble(
                                 onDelete()
                             },
                         )
+                        pluginActions.forEach { item ->
+                            MessageTooltipAction(
+                                icon = ChatPluginActionIcon,
+                                label = item.action.label,
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    onPluginAction(item)
+                                },
+                            )
+                        }
                     }
                 }
             },
@@ -581,6 +655,7 @@ private fun UserMessageBubble(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
+                ChatMessageTimeLabel(createdAt = message.createdAt)
             }
         }
     }
@@ -588,7 +663,7 @@ private fun UserMessageBubble(
     if (canSelectText) {
         SelectMessageTextSheet(
             show = showSelectTextSheet,
-            text = visiblePrompt.request,
+            text = requestBody,
             onDismiss = { showSelectTextSheet = false },
         )
     }
@@ -631,6 +706,54 @@ private fun SelectMessageTextSheet(
             }
         }
     }
+}
+
+/**
+ * 消息时间格式化：今天只显示时分，昨天显示「昨天 HH:mm」，更早显示日期 + 时分。
+ *
+ * 用同一个 [java.util.Calendar] 做日界比较，避免夏令时/时区边界下按 24 小时整除误判。
+ */
+internal fun formatChatMessageTime(
+    createdAt: Long,
+    now: Long = System.currentTimeMillis(),
+    locale: java.util.Locale = java.util.Locale.getDefault(),
+): String? {
+    if (createdAt <= 0L) return null
+    val time = java.util.Calendar.getInstance().apply { timeInMillis = createdAt }
+    val today = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    val hourMinute = java.text.SimpleDateFormat("HH:mm", locale).format(time.time)
+    val currentYear = today.get(java.util.Calendar.YEAR)
+    val sameDay = time.get(java.util.Calendar.YEAR) == currentYear &&
+        time.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
+    if (sameDay) return hourMinute
+    // 昨天要基于「今天」的年与日序单独比较，不能先改 today 再判同年，
+    // 否则跨年（1 月 1 日看 12 月 30 日）会被误判为同一年并丢掉年份。
+    val yesterdayCalendar = (today.clone() as java.util.Calendar).apply {
+        add(java.util.Calendar.DAY_OF_YEAR, -1)
+    }
+    val isYesterday = time.get(java.util.Calendar.YEAR) == yesterdayCalendar.get(java.util.Calendar.YEAR) &&
+        time.get(java.util.Calendar.DAY_OF_YEAR) == yesterdayCalendar.get(java.util.Calendar.DAY_OF_YEAR)
+    if (isYesterday) return "\u6628\u5929 $hourMinute"
+    val datePattern = if (time.get(java.util.Calendar.YEAR) == currentYear) "MM-dd" else "yyyy-MM-dd"
+    val date = java.text.SimpleDateFormat(datePattern, locale).format(time.time)
+    return "$date $hourMinute"
+}
+
+/** 气泡外侧的轻量时间标签；无时间（历史迁移前消息）时不占位。 */
+@Composable
+private fun ChatMessageTimeLabel(
+    createdAt: Long,
+    modifier: Modifier = Modifier,
+    alignment: Alignment.Horizontal = Alignment.End,
+) {
+    val text = remember(createdAt) { formatChatMessageTime(createdAt) } ?: return
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
+        textAlign = if (alignment == Alignment.Start) TextAlign.Start else TextAlign.End,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /** 单行时左侧呈完整半胶囊弧度，右下角保留利落的 4dp 对话收角。 */
@@ -831,9 +954,41 @@ private fun UserMessageImageCard(
 
 @Composable
 private fun MessageTooltipAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    MessageTooltipAction(label = label, onClick = onClick) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun MessageTooltipAction(
     icon: VariableSymbol,
     label: String,
     onClick: () -> Unit,
+) {
+    MessageTooltipAction(label = label, onClick = onClick) {
+        Icon(
+            painter = rememberSymbolPainter(icon),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun MessageTooltipAction(
+    label: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -842,13 +997,8 @@ private fun MessageTooltipAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            painter = rememberSymbolPainter(icon),
-            // 下方文字已经命名该操作，图标不再重复朗读。
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MiuixTheme.colorScheme.onSurface,
-        )
+        // 下方文字已经命名该操作，图标不再重复朗读。
+        icon()
         Text(
             text = label,
             style = MiuixTheme.textStyles.body2,
@@ -876,12 +1026,15 @@ private fun AgentMessageBlock(
     onDelete: () -> Unit,
     onRegenerate: () -> Unit,
     onEdit: () -> Unit = {},
+    onQuote: () -> Unit = {},
     onSelectCandidate: (Int) -> Unit = {},
+    onPluginAction: (PluginSurfaceAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val pluginActions = LocalPluginSurfaces.current.messageActions
     var copied by remember(message.id) { mutableStateOf(false) }
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
@@ -1008,6 +1161,25 @@ private fun AgentMessageBlock(
                     tint = if (copied) MiuixTheme.colorScheme.primary else null,
                 )
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                TooltipBox(text = stringResource(R.string.chat_quote_action)) {
+                    AnswerActionButton(
+                        icon = ChatQuoteIcon,
+                        contentDescription = stringResource(R.string.chat_quote_action),
+                        onClick = onQuote,
+                        enabled = messageActionsEnabled,
+                    )
+                }
+                // 插件消息动作同样作用于 Agent 回答：用户经常想拿回答去面板里继续处理。
+                pluginActions.forEach { item ->
+                    TooltipBox(text = item.action.label, enabled = messageActionsEnabled) {
+                        AnswerActionButton(
+                            icon = ChatActionIcons.Plugin,
+                            contentDescription = item.action.label,
+                            onClick = { onPluginAction(item) },
+                            enabled = messageActionsEnabled,
+                        )
+                    }
+                }
                 if (showMessageActions) {
                     if (message.characterEditable) {
                         TooltipBox(
@@ -1065,6 +1237,15 @@ private fun AgentMessageBlock(
                     }
                 }
             }
+        }
+
+        // 时间标签只在回答稳定落地后显示：流式中途变换高度会让贴底滚动连续抖动。
+        if (!message.isStreaming && revealComplete && message.content.isNotBlank()) {
+            ChatMessageTimeLabel(
+                createdAt = message.createdAt,
+                modifier = Modifier.padding(top = 2.dp),
+                alignment = Alignment.Start,
+            )
         }
     }
 }

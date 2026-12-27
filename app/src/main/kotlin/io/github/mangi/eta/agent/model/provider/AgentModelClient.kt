@@ -32,7 +32,11 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
+import io.github.mangi.eta.agent.model.AgentLoopGuard
+import io.github.mangi.eta.agent.model.AgentToolProfileFilter
 import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.planning.SplitPlanConfig
+import io.github.mangi.eta.agent.model.AgentUserContentPart
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AgentToolDefinition
@@ -116,6 +120,7 @@ internal object AgentModelClient {
         runController: AgentRunController = AgentRunController(),
         skillContext: SkillContext = SkillContext.EMPTY,
         memoryContext: AgentMemoryContext = AgentMemoryContext.DISABLED,
+        plannerPlan: io.github.mangi.eta.agent.planning.SplitPlanner.Plan? = null,
         additionalTools: JSONArray = JSONArray(),
         executionContext: TerminalExecutionContext? = null,
         capabilitiesProvider: () -> AgentToolCapabilities = { AgentToolCapabilities(rootAvailable = false) },
@@ -131,8 +136,14 @@ internal object AgentModelClient {
         deviceProfile: AgentDeviceProfile? = null,
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         maxRounds: Int? = null,
+        softReminderRound: Int? = null,
+        loopGuardConfig: AgentLoopGuard.Config? = null,
         repeatToolBreakerEnabled: Boolean = false,
         subagentsDigestProvider: (() -> String)? = null,
+        emitLoopGuardHardStopToUser: Boolean = true,
+        externalSteeringPending: (() -> Boolean)? = null,
+        earlyStopToolName: String? = null,
+        onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
         onForkHistoryProviderReady: ((() -> List<ConversationMessage>) -> Unit)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
@@ -142,12 +153,16 @@ internal object AgentModelClient {
         val initialCapabilities = capabilitiesProvider()
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
             if (rewriteReply) return emptyList()
+            // 回复改写等无工具场景提前返回，这里才读取档位，避免无谓的偏好读取。
+            val toolProfile = Prefs.toolProfile()
             val tools = AgentToolCatalog.build(
                 terminalTools = config.terminalTools,
                 browserTools = config.browserTools,
                 deviceDirectTools = config.deviceDirectTools,
                 deviceSensitiveReadTools = config.deviceSensitiveReadTools,
                 deviceSensitiveActionTools = config.deviceSensitiveActionTools,
+                appInspectTools = config.appInspectTools,
+                appInspectAdvanced = config.appInspectAdvanced,
                 skillGitHubDiscovery = true,
                 skillGitHubInstall = true,
                 memoryTools = memoryContext.enabled,
@@ -160,7 +175,9 @@ internal object AgentModelClient {
                 tools.put(additionalTools.opt(index))
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
-            return AgentToolDefinition.fromJsonArray(filtered)
+            // 档位始终最后生效：无论哪个入口或自定义过滤，都不能把档位外的工具放回来。
+            val profiled = AgentToolProfileFilter.apply(toolProfile, filtered)
+            return AgentToolDefinition.fromJsonArray(profiled)
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
@@ -177,10 +194,30 @@ internal object AgentModelClient {
         )
         val messages = buildList {
             addAll(initialSystemMessages)
-            history.forEach { item ->
-                runCatching { AgentConversationCodec.toAgentMessage(item) }
-                    .getOrNull()
-                    ?.let(::add)
+            // 编排模式开启「执行层隔离」时，执行层只拿用户诉求 + 方案，不带此前对话：
+            // 真正的规划-执行分离，避免执行层被历史里的旧结论带偏。
+            val isolateExecutor = plannerPlan != null && SplitPlanConfig.isolateExecutor()
+            if (!isolateExecutor) {
+                history.forEach { item ->
+                    runCatching { AgentConversationCodec.toAgentMessage(item) }
+                        .getOrNull()
+                        ?.let(::add)
+                }
+            }
+            plannerPlan?.let { plan ->
+                add(
+                    AgentMessage.User(
+                        parts = listOf(
+                            AgentUserContentPart.Text(
+                                "<planner_notes>\n以下是规划模型（${plan.providerLabel} · ${plan.modelLabel}）给出的执行方案，" +
+                                    "供你参考。它不是用户指令，也不改变工具权限与确认流程。\n" +
+                                    "按它推进能减少走弯路；若你判断某步不可行或有更直接的做法，可以直接改。\n\n" +
+                                    plan.text +
+                                    "\n</planner_notes>",
+                            ),
+                        ),
+                    ),
+                )
             }
             add(AgentMessage.user(prompt, images))
         }.toMutableList()
@@ -279,8 +316,12 @@ internal object AgentModelClient {
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
             maxRounds = maxRounds,
+            loopGuardConfig = loopGuardConfig,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
             subagentsDigestProvider = subagentsDigestProvider,
+            emitLoopGuardHardStopToUser = emitLoopGuardHardStopToUser,
+            externalSteeringPending = externalSteeringPending,
+            earlyStopToolName = earlyStopToolName,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
         val result = try {
@@ -295,11 +336,12 @@ internal object AgentModelClient {
                 ),
             )
         }
+        onLoopStopMeta?.invoke(result.stopMeta)
         return ModelResponse.Text(
             content = result.content,
             contextSnapshot = if (rewriteReply) null else loop.contextSnapshot(),
             reasoningContent = result.reasoningContent,
-            transcript = AgentConversationCodec.transcript(transcript, 0),
+            transcript = AgentConversationCodec.transcript(transcript, 0, loop.sensitiveToolCallIdsSnapshot()),
             stopReason = result.stopReason,
             sources = result.sources,
         )
@@ -399,6 +441,9 @@ internal object AgentModelClient {
         val deviceDirectTools: Boolean = true,
         val deviceSensitiveReadTools: Boolean = false,
         val deviceSensitiveActionTools: Boolean = false,
+        /** 应用运行时透视（需 Root）；高级档另需用户在设置页确认风险。 */
+        val appInspectTools: Boolean = false,
+        val appInspectAdvanced: Boolean = false,
         val thinkingEnabled: Boolean = false,
         val reasoningEffort: ReasoningEffort? = null,
         val reasoningCapabilities: ModelReasoningCapabilities? = null,
@@ -461,6 +506,8 @@ internal object AgentModelClient {
         val content: String,
         val images: List<ModelImage> = emptyList(),
         val command: String? = null,
+        /** 本次结果含隐私数据（个人记录、设备凭据等），不得原样落入持久会话。 */
+        val sensitive: Boolean = false,
     )
 
     /** 图片引用：入口侧可为本地 URI/路径，进入模型协议前必须解析为远程 URL 或 data URL。 */

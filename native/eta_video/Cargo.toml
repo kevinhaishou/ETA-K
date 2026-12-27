@@ -1,0 +1,19 @@
+[package]
+name = "eta_video"
+version = "0.1.0"
+edition = "2021"
+description = "ETA-K 原生视频探测：零拷贝读取容器元数据，供 Kotlin 侧渲染卡片时避免 MediaMetadataRetriever 的整文件解码开销"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+jni = "0.21"

@@ -267,5 +267,9 @@ internal fun SubagentSettingsScreen(
             }
             FooterHint(text = stringResource(R.string.subagent_settings_footer_hint))
         }
+
+        item(key = "profile_group") {
+            SubagentProfileBlock()
+        }
     }
 }

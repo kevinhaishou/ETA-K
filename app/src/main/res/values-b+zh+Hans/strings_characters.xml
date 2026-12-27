@@ -44,6 +44,10 @@
   <string name="character_section_description">角色设定</string>
   <string name="character_section_greetings">开场白</string>
   <string name="character_section_prompts">提示词</string>
+  <string name="character_section_depth_prompt">深度提示词</string>
+  <string name="character_field_depth_prompt">按深度插入的提示词</string>
+  <string name="character_field_depth">插入深度</string>
+  <string name="character_field_depth_role">插入角色（system/user/assistant）</string>
   <string name="character_section_credits">作者信息</string>
 
   <string name="character_greeting_default">默认开场白</string>

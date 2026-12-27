@@ -179,5 +179,6 @@ internal data class ConversationMessageEntity(
     @ColumnInfo(name = "result_summary") val resultSummary: String? = null,
     @ColumnInfo(name = "image_count") val imageCount: Int = 0,
     @ColumnInfo(name = "tools_json") val toolsJson: String = "[]",
-    @ColumnInfo(name = "sources_json", defaultValue = "'[]'") val sourcesJson: String = "[]",
+    @ColumnInfo(name = "sources_json", defaultValue = "'[]'") val sourcesJson: String = "[]",    /** 消息创建时间（epoch millis）；0 表示历史数据迁移前的未知时间。 */
+    @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0L,
 )

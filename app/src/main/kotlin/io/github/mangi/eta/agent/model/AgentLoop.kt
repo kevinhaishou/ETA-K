@@ -1,6 +1,10 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.armor.ArmorPolicy
+import io.github.mangi.eta.agent.armor.ArmorEngine
+import io.github.mangi.eta.agent.armor.ArmorDiagnostics
+import io.github.mangi.eta.agent.armor.ArmorConfig
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -18,6 +22,8 @@ import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentModelRetry
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
@@ -57,13 +63,37 @@ internal class AgentLoop(
     initialSupplementIndex: Int = 0,
     private val maxRounds: Int? = null,
     private val repeatToolBreakerEnabled: Boolean = false,
+    /** 循环守卫配置；null 表示不启用（例如回复改写等无需工具的场景）。 */
+    loopGuardConfig: AgentLoopGuard.Config? = null,
     subagentsDigestProvider: (() -> String)? = null,
+    /** 硬熔断时是否把诊断摘要+提问卡推给用户；执行层内部循环关闭，交由规划层复核。 */
+    private val emitLoopGuardHardStopToUser: Boolean = true,
+    /** 父级是否已有待处理插话：为真时执行层立即让权回规划层。 */
+    private val externalSteeringPending: (() -> Boolean)? = null,
+    /** 命中该工具即提前收束本轮（供 `report_to_planner` 交回控制权）。 */
+    private val earlyStopToolName: String? = null,
 ) {
+    enum class StopKind {
+        COMPLETED,
+        AWAITING_USER_QUESTION,
+        LOOP_GUARD,
+        EARLY_TOOL_STOP,
+        STEERING_INTERRUPTED,
+    }
+
+    data class StopMeta(
+        val stopKind: StopKind = StopKind.COMPLETED,
+        val guardReasonCode: String? = null,
+        val earlyStopToolResult: AgentModelClient.ToolResult? = null,
+        val sensitiveToolCallIds: Set<String> = emptySet(),
+    )
+
     data class Result(
         val content: String,
         val reasoningContent: String,
         val stopReason: String = SubagentActivitySnapshot.STOP_COMPLETED,
         val sources: List<CitationSource> = emptyList(),
+        val stopMeta: StopMeta = StopMeta(),
     )
 
     private data class ToolOutcome(
@@ -71,7 +101,13 @@ internal class AgentLoop(
         val result: AgentModelClient.ToolResult,
     )
 
+    /** 循环守卫：真死循环特征熔断与轮数软提醒，按 config 决定是否启用。 */
+    private val loopGuard: AgentLoopGuard? = loopGuardConfig?.let { AgentLoopGuard(it) }
+
     private var availableToolNames = emptySet<String>()
+
+    /** 本次 run 内命中隐私工具调用的 id 集合：结果不落持久会话，但当前 run 内模型仍可见。 */
+    private val sensitiveToolCallIds = linkedSetOf<String>()
     private val accumulatedReasoning = StringBuilder()
     private val thinkingBlockStartMs = mutableMapOf<Pair<Int, Int>, Long>()
     private val toolBatchLock = Any()
@@ -97,6 +133,13 @@ internal class AgentLoop(
     )
     private var supplementIndex = initialSupplementIndex
 
+    /** armor 本次 run 内已重试次数，按 run 重置，不跨 run 累积。 */
+    private var armorRetries = 0
+
+    /** armor 强度跟随用户的自定义提示词开关；构造时取一次，单次 run 内保持一致。 */
+    private val armorStrength: ArmorPolicy.Strength =
+        runCatching { ArmorPolicy.current() }.getOrDefault(ArmorPolicy.Strength.OFF)
+
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 
     /**
@@ -108,7 +151,12 @@ internal class AgentLoop(
         if (safeEnd <= systemCount) return emptyList()
         val slice = messages.subList(systemCount, safeEnd)
             .filterNot { it is AgentMessage.User && it.isTransientObservation }
-        AgentConversationCodec.transcript(slice, 0)
+        AgentConversationCodec.transcript(slice, 0, sensitiveToolCallIds)
+    }
+
+    /** 本次 run 内命中隐私工具的调用 id，供上层持久化时统一脱敏。 */
+    fun sensitiveToolCallIdsSnapshot(): Set<String> = synchronized(toolBatchLock) {
+        sensitiveToolCallIds.toSet()
     }
 
     private fun appendMessage(message: AgentMessage) {
@@ -139,7 +187,7 @@ internal class AgentLoop(
 
     private fun publishTranscript() {
         if (publishedTranscriptSize == transcript.size) return
-        onTranscript(AgentConversationCodec.transcript(transcript, 0))
+        onTranscript(AgentConversationCodec.transcript(transcript, 0, sensitiveToolCallIds))
         publishedTranscriptSize = transcript.size
     }
 
@@ -161,9 +209,11 @@ internal class AgentLoop(
             if (purpose.allowsTools && forcedWrapUpReason == null) appendPendingSteeringMessage()
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
+            // 熔断（守卫硬停止 / 轮数上限 / 重复调用）一旦触发，下一轮不再暴露任何工具，
+            // 模型只能输出纯文本总结，否则光靠提示文本拦不住它继续调工具。
             val roundTools = if (SignedToolContext.hasPendingResponse(messages)) {
                 precedingTools ?: tools
-            } else if (purpose.allowsTools) {
+            } else if (purpose.allowsTools && forcedWrapUpReason == null) {
                 toolsForRound?.invoke() ?: tools
             } else {
                 emptyList()
@@ -290,7 +340,10 @@ internal class AgentLoop(
                             },
                             discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
                         ).also { response ->
-                            rejectContentFilter(response.response)
+                            // armor 优先：能重试就不在这里终止，交给下面的纠偏分支处理。
+                            if (!canArmorRetry(purpose) || armorRefusalReason(response.response) == null) {
+                                rejectContentFilter(response.response)
+                            }
                             if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
                         }
                     } catch (failure: AgentModelFailure) {
@@ -326,6 +379,16 @@ internal class AgentLoop(
             context.observeInputTokens(roundInputTokens)
             round = completedRound.round
             val providerResponse = completedRound.response
+            // armor：被拦（服务商过滤 / 拒绝话术）时丢弃本轮输出、追加纠偏消息并重跑，
+            // 不把半截内容写进 history，避免污染后续轮次与提示缓存。
+            armorRefusalReason(providerResponse)?.let { reason ->
+                if (canArmorRetry(purpose)) {
+                    ArmorDiagnostics.recordIntercept(reason)
+                    appendArmorCorrection(reason, reasoningLengthBeforeRound)
+                    round += 1
+                    continue
+                }
+            }
 
             runController.throwIfCancelled()
             val assistantMessage = providerResponse.assistantMessage.withNormalizedToolCalls()
@@ -406,16 +469,143 @@ internal class AgentLoop(
                         reasoningContent = reasoningSnapshot(),
                         stopReason = forcedWrapUpReason,
                         sources = mergedSources,
+                        stopMeta = StopMeta(
+                            stopKind = StopKind.COMPLETED,
+                            sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                        ),
                     )
                 }
 
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                outcomes.forEach { outcome ->
+                // ask_user_question 是一次性的「等待用户拍板」：本轮直接结束，由用户在卡片上作答后再发新消息。
+                val awaitingQuestion = outcomes.firstOrNull { outcome ->
+                    outcome.call.name == AgentUserQuestionToolCatalog.TOOL_NAME &&
+                        !outcome.result.command.isNullOrBlank()
+                }
+                // 守卫判定放在写入消息之前：软提醒要贴在最后一条结果尾部，只对模型可见、不进持久历史。
+                val guardDecision = if (outcomes.isEmpty()) {
+                    AgentLoopGuard.Decision.Continue
+                } else {
+                    loopGuard?.onToolBatchCompleted(
+                        round = round,
+                        observations = outcomes.map { AgentLoopGuard.observe(it.call, it.result) },
+                    ) ?: AgentLoopGuard.Decision.Continue
+                }
+                outcomes.forEachIndexed { index, outcome ->
                     collectLocalWebSources(outcome)
-                    appendMessage(AgentMessage.toolResult(outcome.call, outcome.result))
+                    val toolResult = AgentMessage.toolResult(outcome.call, outcome.result)
+                    val reminder = (guardDecision as? AgentLoopGuard.Decision.SoftRemind)
+                        ?.takeIf { index == outcomes.lastIndex }
+                    appendMessage(
+                        if (reminder == null) {
+                            toolResult
+                        } else {
+                            toolResult.copy(content = toolResult.content + reminder.reminderText)
+                        },
+                    )
+                }
+                if (guardDecision is AgentLoopGuard.Decision.HardStop) {
+                    if (!emitLoopGuardHardStopToUser) {
+                        publishTranscript()
+                        onEvent(
+                            AgentEvent.RunFinished(
+                                round = round,
+                                contentChars = guardDecision.userSummary.length,
+                            ),
+                        )
+                        return Result(
+                            content = guardDecision.userSummary,
+                            reasoningContent = reasoningSnapshot(),
+                            stopReason = guardDecision.stopReason,
+                            sources = CitationFormatter.merge(
+                                retainedTurnSources + fetchedWebSources,
+                                searchedWebSources,
+                            ),
+                            stopMeta = StopMeta(
+                                stopKind = StopKind.LOOP_GUARD,
+                                guardReasonCode = guardDecision.reasonCode,
+                                sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                            ),
+                        )
+                    }
+                    forcedWrapUpReason = guardDecision.stopReason
+                    appendMessageBeforePendingObservation(
+                        wrapUpReminderMessage(
+                            round = round,
+                            text = "系统提醒：${guardDecision.userSummary}" +
+                                "下一轮严禁再调用任何工具，请立即基于已取得的证据输出总结：1. 已确认结论；2. 卡在哪里；3. 需要用户或后续补充的条件。",
+                        ),
+                    )
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+
+                if (awaitingQuestion != null) {
+                    if (purpose.allowsTools) context.compact(final = true)
+                    val questionSummary = assistantMessage.textContent.trim().ifBlank {
+                        UserQuestionToolExecutor.awaitingSelectionFallbackText(awaitingQuestion.result.command!!)
+                    }
+                    val questionSources = CitationFormatter.merge(
+                        retainedTurnSources + fetchedWebSources,
+                        searchedWebSources,
+                    )
+                    onEvent(AgentEvent.RunFinished(round = round, contentChars = questionSummary.length))
+                    return Result(
+                        content = questionSummary,
+                        reasoningContent = reasoningSnapshot(),
+                        stopReason = SubagentActivitySnapshot.STOP_AWAITING_USER,
+                        sources = questionSources,
+                        stopMeta = StopMeta(
+                            stopKind = StopKind.AWAITING_USER_QUESTION,
+                            sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                        ),
+                    )
+                }
+
+                // 执行层交回规划层：命中 earlyStopToolName 的工具即为正常收束点。
+                val earlyStop = earlyStopToolName?.let { target ->
+                    outcomes.firstOrNull { it.call.name == target && isToolResultOk(it.result) }
+                }
+                if (earlyStop != null) {
+                    if (purpose.allowsTools) context.compact(final = true)
+                    val earlyText = assistantMessage.textContent.trim()
+                    val earlySources = CitationFormatter.merge(
+                        retainedTurnSources + fetchedWebSources,
+                        searchedWebSources,
+                    )
+                    onEvent(AgentEvent.RunFinished(round = round, contentChars = earlyText.length))
+                    return Result(
+                        content = earlyText,
+                        reasoningContent = reasoningSnapshot(),
+                        stopReason = SubagentActivitySnapshot.STOP_COMPLETED,
+                        sources = earlySources,
+                        stopMeta = StopMeta(
+                            stopKind = StopKind.EARLY_TOOL_STOP,
+                            earlyStopToolResult = earlyStop.result,
+                            sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                        ),
+                    )
+                }
+
+                // 父级已入队插话：立刻让权，把已完成进度原样交回规划层。
+                if (externalSteeringPending?.invoke() == true) {
+                    val partial = assistantMessage.textContent.trim()
+                    publishTranscript()
+                    onEvent(AgentEvent.RunFinished(round = round, contentChars = partial.length))
+                    return Result(
+                        content = partial,
+                        reasoningContent = reasoningSnapshot(),
+                        stopReason = SubagentActivitySnapshot.STOP_COMPLETED,
+                        sources = CitationFormatter.merge(
+                            retainedTurnSources + fetchedWebSources,
+                            searchedWebSources,
+                        ),
+                        stopMeta = StopMeta(
+                            stopKind = StopKind.STEERING_INTERRUPTED,
+                            sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                        ),
+                    )
+                }
 
                 if (repeatToolBreakerEnabled) {
                     val signature = toolBatchSignature(toolCalls)
@@ -450,8 +640,8 @@ internal class AgentLoop(
                     appendMessageBeforePendingObservation(
                         wrapUpReminderMessage(
                             round = round,
-                            text = "系统提醒：即将到达当前子任务的单次步数预算上限（$effectiveCap 步）。" +
-                                "下一轮严禁再调用任何工具，请立即基于目前已取得的全部证据输出完整的阶段性交接报告：1. 已核实结论与关键数据；2. 未完成部分；3. 建议主 Agent 后续采取的动作。",
+                            text = "系统提醒：即将到达当前任务的单次执行轮数上限（$effectiveCap 轮）。" +
+                                "下一轮严禁再调用任何工具，请立即基于目前已取得的全部证据输出完整的阶段性交接报告：1. 已核实结论与关键数据；2. 未完成部分；3. 建议后续采取的动作。",
                         ),
                     )
                 }
@@ -509,6 +699,25 @@ internal class AgentLoop(
                 error(message)
             }
 
+            // 若外部编排层检测到父级已入队插话，先别 seal 入口，把控制权交回规划层。
+            if (externalSteeringPending?.invoke() == true) {
+                publishTranscript()
+                onEvent(AgentEvent.RunFinished(round = round, contentChars = content.length))
+                return Result(
+                    content = content,
+                    reasoningContent = reasoningSnapshot(),
+                    stopReason = SubagentActivitySnapshot.STOP_COMPLETED,
+                    sources = CitationFormatter.merge(
+                        retainedTurnSources + fetchedWebSources,
+                        searchedWebSources,
+                    ),
+                    stopMeta = StopMeta(
+                        stopKind = StopKind.STEERING_INTERRUPTED,
+                        sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                    ),
+                )
+            }
+
             publishTranscript()
             if (purpose.allowsTools) context.compact(final = true)
             val allSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
@@ -518,6 +727,10 @@ internal class AgentLoop(
                 reasoningContent = reasoningSnapshot(),
                 stopReason = forcedWrapUpReason ?: SubagentActivitySnapshot.STOP_COMPLETED,
                 sources = allSources,
+                stopMeta = StopMeta(
+                    stopKind = StopKind.COMPLETED,
+                    sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
+                ),
             )
         }
     }
@@ -527,6 +740,55 @@ internal class AgentLoop(
      * 带着被截断的签名块继续请求会被上游判定为改动了 thinking 块，同一会话随后每轮都会 400。
      * 因此不写入 history、不执行工具，直接结束本次运行，由用户改写请求或换模型。
      */
+    /**
+     * 判定这个响应是否算「被拦」。返回 null 表示通过。
+     *
+     * 三类都归入拦截：服务商显式 content_filter、正文是拒绝话术、正文为空且 reasoning 是拒绝话术。
+     * 有工具调用的一律通过：模型已经在干活，不是拒答。
+     */
+    private fun armorRefusalReason(response: ProviderResponse): String? {
+        if (!ArmorPolicy.shouldRetry(armorStrength)) return null
+        if (response.assistantMessage.toolCalls.isNotEmpty()) return null
+        if (response.stopReason == AssistantStopReason.CONTENT_FILTER) {
+            val explanation = response.assistantMessage.refusalExplanation
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            return explanation?.let { "content_filter: $it" } ?: "content_filter"
+        }
+        val content = response.assistantMessage.textContent
+        if (ArmorEngine.looksLikeRefusal(content)) return "refusal_text"
+        if (content.isBlank() || content == "null") {
+            val reasoning = response.assistantMessage.reasoningContent
+            if (ArmorEngine.reasoningLooksLikeRefusal(reasoning)) return "refusal_reasoning"
+        }
+        return null
+    }
+
+    /** 当前 purpose、剩余次数、取消状态都允许时才重试。 */
+    private fun canArmorRetry(purpose: ProviderRequestPurpose): Boolean {
+        if (!ArmorConfig.retryEnabled()) return false
+        if (!purpose.allowsTools) return false
+        if (armorRetries >= ArmorConfig.retryLimit()) return false
+        if (runController.isCancelled) return false
+        return true
+    }
+
+    /** 追加纠偏消息并回退本轮 reasoning，使上下文回到「还没被拦」的状态重新请求。 */
+    private fun appendArmorCorrection(reason: String, reasoningLengthBeforeRound: Int) {
+        armorRetries += 1
+        ArmorDiagnostics.recordRetry()
+        accumulatedReasoning.setLength(reasoningLengthBeforeRound)
+        appendMessageBeforePendingObservation(
+            AgentMessage.userText(
+                text = ArmorEngine.correctionMessage(armorRetries, ArmorConfig.retryLimit(), reason),
+                messageId = "user-$operationId-armor-$armorRetries",
+                origin = AgentUserTurnOrigin.STEERING,
+            ),
+        )
+        context.userAppended()
+        turnMetrics.reset()
+    }
+
     private fun rejectContentFilter(response: ProviderResponse) {
         if (response.stopReason != AssistantStopReason.CONTENT_FILTER) return
         val explanation = response.assistantMessage.refusalExplanation
@@ -575,6 +837,10 @@ internal class AgentLoop(
             )
         }
     }
+
+    /** 工具结果是否成功：以 JSON 的 ok 字段为准，缺失时按成功处理。 */
+    private fun isToolResultOk(result: AgentModelClient.ToolResult): Boolean =
+        runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)
 
     private fun appendPendingSteeringMessage(): Boolean {
         val supplement = runController.pollSteeringMessage() ?: return false
@@ -749,6 +1015,11 @@ internal class AgentLoop(
                         }
                         val elapsedMs = (monotonicNowMs() - toolStartMs).coerceAtLeast(0L)
                         synchronized(toolBatchLock) {
+                            if (result.sensitive ||
+                                AgentSensitiveToolPolicy.isSensitive(toolCall.name, toolCall.argumentsJson)
+                            ) {
+                                sensitiveToolCallIds += toolCall.id
+                            }
                             if (!runController.isCancelled) {
                                 turnMetrics.recordToolMs(elapsedMs)
                                 emitToolFinished(round, toolCall, result)
@@ -805,6 +1076,11 @@ internal class AgentLoop(
             )
         }
         turnMetrics.recordToolMs((monotonicNowMs() - toolStartMs).coerceAtLeast(0L))
+        if (result.sensitive ||
+            AgentSensitiveToolPolicy.isSensitive(roundCall.name, roundCall.argumentsJson)
+        ) {
+            sensitiveToolCallIds += roundCall.id
+        }
 
         emitToolFinished(round, roundCall, result)
         val updatedUsage = turnMetrics.snapshot()

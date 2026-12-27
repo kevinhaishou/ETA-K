@@ -96,6 +96,17 @@ import io.github.mangi.eta.ui.components.browser.ChatBrowserDockStage
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.agent.plugin.runtime.PluginSurfaceAction
+import io.github.mangi.eta.ui.markdown.rich.DocumentRevisionStore
+import io.github.mangi.eta.ui.markdown.rich.InteractiveFormStateStore
+import io.github.mangi.eta.ui.markdown.rich.LocalRichMarkdownHost
+import io.github.mangi.eta.ui.markdown.rich.RichMarkdownInteractionHost
+import io.github.mangi.eta.customization.LocalChatBackgroundActive
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
@@ -191,6 +202,8 @@ internal fun AgentChatBody(
     inputSyncVersion: Int = 0,
     focusInputOnSync: Boolean = true,
     messageEdit: MessageEditUiState?,
+    quotedMessage: ChatQuote? = null,
+    onClearQuote: () -> Unit = {},
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -209,11 +222,15 @@ internal fun AgentChatBody(
     onRemoveFileReference: (String) -> Unit,
     onEditMessage: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    onQuoteMessage: (String) -> Unit = {},
+    onPluginMessageAction: (String, String, PluginSurfaceAction) -> Unit = { _, _, _ -> },
     onDeleteMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
+    onResendMessage: (String) -> Unit = {},
     onBranchMessage: (String) -> Unit,
     onSelectReplyCandidate: (String, Int) -> Unit,
     onSuggestionClick: (String) -> Unit,
+    onSubmitUserQuestionReply: (UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit = { _, _ -> },
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
     onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
@@ -337,6 +354,20 @@ internal fun AgentChatBody(
             }?.id
         }
     }
+    val questionFormHost = remember {
+        RichMarkdownInteractionHost(
+            onSendPrompt = {},
+            onFillInput = {},
+            revisionStore = DocumentRevisionStore(),
+            formStateStore = InteractiveFormStateStore(),
+        )
+    }
+    val lastUserMessageIndex = remember(visibleMessages) { visibleMessages.indexOfLast { it is UserMessageUi } }
+    val answeredQuestionMessageIds = remember(visibleMessages, lastUserMessageIndex) {
+        if (lastUserMessageIndex <= 0) emptySet() else visibleMessages.subList(0, lastUserMessageIndex)
+            .asSequence().filterIsInstance<ToolActivityMessageUi>()
+            .filter { it.toolName == AgentUserQuestionToolCatalog.TOOL_NAME }.map { it.id }.toSet()
+    }
     var sentFromKeyboard by remember { mutableStateOf(false) }
     var keepBottomAnchored by rememberSaveable(conversationCompositionKey) {
         mutableStateOf(!startsAtTopForProactive)
@@ -357,6 +388,7 @@ internal fun AgentChatBody(
 
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
+        CompositionLocalProvider(LocalRichMarkdownHost provides questionFormHost) {
         Row(modifier = modifier.fillMaxSize()) {
             AgentChatScaffold(
                 conversationKey = conversationKey,
@@ -379,6 +411,13 @@ internal fun AgentChatBody(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
+                quotedMessage = quotedMessage,
+                onClearQuote = onClearQuote,
+                onQuoteMessage = onQuoteMessage,
+                onPluginMessageAction = onPluginMessageAction,
+                onResendMessage = onResendMessage,
+                onSubmitUserQuestionReply = onSubmitUserQuestionReply,
+                answeredQuestionMessageIds = answeredQuestionMessageIds,
                 showEmptyDeskNotes = !isKeyboardVisible,
                 keepBottomAnchored = keepBottomAnchored,
                 onBottomAnchorChanged = { keepBottomAnchored = it },
@@ -477,6 +516,7 @@ internal fun AgentChatBody(
                 }
             }
         }
+        }
     }
 }
 
@@ -503,6 +543,13 @@ private fun AgentChatScaffold(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: ChatQuote?,
+    onClearQuote: () -> Unit,
+    onQuoteMessage: (String) -> Unit,
+    onPluginMessageAction: (String, String, PluginSurfaceAction) -> Unit,
+    onResendMessage: (String) -> Unit,
+    onSubmitUserQuestionReply: (UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit,
+    answeredQuestionMessageIds: Set<String>,
     showEmptyDeskNotes: Boolean,
     keepBottomAnchored: Boolean,
     onBottomAnchorChanged: (Boolean) -> Unit,
@@ -553,6 +600,9 @@ private fun AgentChatScaffold(
     modifier: Modifier = Modifier,
 ) {
     val chatBackdrop = rememberGlassBackdrop()
+    val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
+        if (isStreaming) extractCurrentTurnTaskListSnapshot(visibleMessages) else null
+    }
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         fixedBottomPadding = 10.dp,
@@ -568,7 +618,7 @@ private fun AgentChatScaffold(
         stageContent = {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                containerColor = Color.Transparent,
+                containerColor = if (LocalChatBackgroundActive.current) Color.Transparent else Color.Transparent,
                 contentWindowInsets = WindowInsets(
                     left = 0.dp,
                     top = 0.dp,
@@ -595,6 +645,8 @@ private fun AgentChatScaffold(
                         inputSyncVersion = inputSyncVersion,
                         focusInputOnSync = focusInputOnSync,
                         messageEdit = messageEdit,
+                        quotedMessage = quotedMessage,
+                        onClearQuote = onClearQuote,
                         glassBackdrop = chatBackdrop,
                         composerState = composerState,
                         composerCallbacks = composerCallbacks,
@@ -751,8 +803,16 @@ private fun AgentChatScaffold(
                                     onRunTraceClick = onRunTraceClick,
                                     onOpenBrowser = onOpenBrowser,
                                     onEditMessage = onEditMessage,
+                                    onQuoteMessage = onQuoteMessage,
+                                    onPluginMessageAction = onPluginMessageAction,
                                     onDeleteMessage = onDeleteMessage,
                                     onRegenerateMessage = onRegenerateMessage,
+                                    onResendMessage = onResendMessage,
+                                    onSubmitUserQuestionReply = onSubmitUserQuestionReply,
+                                    answeredQuestionMessageIds = answeredQuestionMessageIds,
+                                    activeTaskSnapshot = activeTaskSnapshot,
+                                    quotedMessage = quotedMessage,
+                                    onClearQuote = onClearQuote,
                                     onBranchMessage = onBranchMessage,
                                     onSelectReplyCandidate = onSelectReplyCandidate,
                                     onEditGeneratedImage = onAttachImage,
@@ -799,8 +859,16 @@ internal fun AgentConversationMessages(
     onRunTraceClick: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
     onEditMessage: (String) -> Unit = {},
+    onQuoteMessage: (String) -> Unit = {},
+    onPluginMessageAction: (String, String, PluginSurfaceAction) -> Unit = { _, _, _ -> },
     onDeleteMessage: (String) -> Unit = {},
     onRegenerateMessage: (String) -> Unit = {},
+    onResendMessage: (String) -> Unit = {},
+    onSubmitUserQuestionReply: (UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit = { _, _ -> },
+    answeredQuestionMessageIds: Set<String> = emptySet(),
+    activeTaskSnapshot: TaskListSnapshot? = null,
+    quotedMessage: ChatQuote? = null,
+    onClearQuote: () -> Unit = {},
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
@@ -1198,9 +1266,14 @@ internal fun AgentConversationMessages(
                                     onBranchMessage = onBranchMessage,
                                     isEditing = message.id == editTargetMessageId,
                                     onEditMessage = onEditMessage,
+                                    onQuoteMessage = onQuoteMessage,
+                                    onPluginMessageAction = onPluginMessageAction,
                                     onDeleteMessage = onDeleteMessage,
                                     onRegenerateMessage = onRegenerateMessage,
+                                    onResendMessage = onResendMessage,
                                     onSelectReplyCandidate = onSelectReplyCandidate,
+                                    onSubmitUserQuestionReply = onSubmitUserQuestionReply,
+                                    answeredQuestionMessageIds = answeredQuestionMessageIds,
                                     onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
                                 )
                                 if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
@@ -1485,6 +1558,8 @@ internal fun AgentChatBottomBar(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: ChatQuote? = null,
+    onClearQuote: () -> Unit = {},
     glassBackdrop: Backdrop?,
     composerState: ComposerUiState = ComposerUiState(),
     composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
@@ -1597,6 +1672,8 @@ internal fun AgentChatBottomBar(
                         isEditingMessage = messageEdit != null,
                         editHasLaterTurns = messageEdit?.hasLaterTurns == true,
                         preserveFollowingMessages = messageEdit?.preserveFollowingMessages == true,
+                        quotedMessage = quotedMessage,
+                        onClearQuote = onClearQuote,
                         onSubmit = onSubmit,
                         onInterruptAndSubmit = onInterruptAndSubmit,
                         onSteerQueuedMessage = onSteerQueuedMessage,
@@ -1930,4 +2007,15 @@ private fun EmptyChatState(
             )
         }
     }
+}
+
+
+private fun extractCurrentTurnTaskListSnapshot(messages: List<AgentChatMessageUi>): TaskListSnapshot? {
+    val lastUserIndex = messages.indexOfLast { it is UserMessageUi }
+    for (i in messages.lastIndex downTo (lastUserIndex + 1).coerceAtLeast(0)) {
+        val tool = messages[i] as? ToolActivityMessageUi ?: continue
+        if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
+        TaskListSnapshot.decode(tool.command)?.let { return it }
+    }
+    return null
 }

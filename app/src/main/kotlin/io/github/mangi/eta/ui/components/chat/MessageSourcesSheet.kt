@@ -24,7 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.data.model.ExternalLinkPolicy
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,6 +129,42 @@ private fun MessageSourcesSheetContent(
     val context = LocalContext.current
     val density = LocalDensity.current
     val maxSheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.72f
+    // 来源链接来自模型与网页正文，属于不可信内容：可疑时不直接打开，先让用户确认真实主机。
+    var pendingConfirm by remember { mutableStateOf<ExternalLinkPolicy.Verdict.Confirm?>(null) }
+    val openChecked: (String) -> Unit = { url ->
+        when (val verdict = ExternalLinkPolicy.evaluate(url)) {
+            is ExternalLinkPolicy.Verdict.Allow -> openSourceUrl(context, verdict.url)
+            is ExternalLinkPolicy.Verdict.Confirm -> pendingConfirm = verdict
+            is ExternalLinkPolicy.Verdict.Reject -> Toast.makeText(
+                context.applicationContext,
+                ExternalLinkPolicy.describeReason(verdict.reason),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    pendingConfirm?.let { confirm ->
+        GlassDialog(
+            show = true,
+            backdrop = currentGlassOverlayBackdrop(),
+            title = stringResource(R.string.external_link_confirm_title),
+            summary = stringResource(
+                R.string.external_link_confirm_message,
+                confirm.host,
+                ExternalLinkPolicy.describeReason(confirm.reason),
+            ),
+            onDismissRequest = { pendingConfirm = null },
+        ) {
+            DialogActions(
+                confirmText = stringResource(R.string.external_link_open),
+                onCancel = { pendingConfirm = null },
+                onConfirm = {
+                    val target = pendingConfirm
+                    pendingConfirm = null
+                    if (target != null) openSourceUrl(context, target.url)
+                },
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -154,7 +194,7 @@ private fun MessageSourcesSheetContent(
                 MessageSourceRow(
                     index = index + 1,
                     source = source,
-                    onClick = { openSourceUrl(context, source.url) },
+                    onClick = { openChecked(source.url) },
                 )
             }
         }

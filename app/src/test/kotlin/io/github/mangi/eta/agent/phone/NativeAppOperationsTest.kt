@@ -23,6 +23,30 @@ class NativeAppOperationsTest {
         get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun honorNotesUseTheVendorProviderAndReturnOriginalUuid() {
+        val provider = FakeProvider()
+        val result = NativePersonalQueries(provider, userId = 0, honorNotepad = true)
+            .execute("search_notes", JSONObject().put("query", "运动会"))
+        assertTrue(result.toString(), result.getBoolean("ok"))
+        assertTrue(provider.lastQueryUri?.authority.orEmpty().endsWith("com.hihonor.provider.NotePad"))
+        assertEquals("notes", provider.lastQueryUri?.lastPathSegment)
+        val item = result.getJSONArray("items").getJSONObject(0)
+        assertEquals("d03d63c3\$d657\$4e69\$925e\$725337334875", item.getString("note_id"))
+        assertEquals("运动会", item.getString("title"))
+    }
+
+    @Test
+    fun honorNoteReadUsesOriginalUuidAndDoesNotRouteThroughColorOsProvider() {
+        val provider = FakeProvider()
+        val result = NativePersonalQueries(provider, userId = 0, honorNotepad = true)
+            .readHonorNote(JSONObject().put("note_id", "d03d63c3\$d657\$4e69\$925e\$725337334875"))
+        assertTrue(result.toString(), result.getBoolean("ok"))
+        assertTrue(provider.lastQueryUri?.authority.orEmpty().endsWith("com.hihonor.provider.NotePad"))
+        assertEquals("d03d63c3\$d657\$4e69\$925e\$725337334875", result.getJSONObject("note").getString("note_id"))
+        assertEquals("运动会", result.getJSONObject("note").getString("title"))
+    }
+
+    @Test
     fun calendarCreationUsesOneBatchAndVerifiesReminderBackReferences() {
         val provider = FakeProvider()
         val result =
@@ -248,6 +272,7 @@ class NativeAppOperationsTest {
         var alarmHour = 8
         var alarmMinute = 30
         var repeatMask = 0
+        var lastQueryUri: Uri? = null
 
         override fun query(
             uri: Uri,
@@ -256,7 +281,24 @@ class NativeAppOperationsTest {
             args: Array<String>?,
             sort: String?,
         ): Cursor? {
+            lastQueryUri = uri
             if (uri.authority.orEmpty().endsWith("com.nearme.note") && !notesReady) return null
+            if (uri.authority.orEmpty().endsWith("com.hihonor.provider.NotePad") && uri.lastPathSegment == "notes") {
+                val cursor = MatrixCursor(columns)
+                if (selection != "0") {
+                    val row: Map<String, Any?> = mapOf(
+                        "uuid" to "d03d63c3\$d657\$4e69\$925e\$725337334875",
+                        "title" to "运动会",
+                        "summary" to "最后一次运动会",
+                        "search_content" to "最后一次运动会的记录",
+                        "modify_time" to 1773585667699L,
+                        "create_time" to 1773585660000L,
+                        "delete_flag" to 0,
+                    )
+                    cursor.addRow(columns.map { row[it] }.toTypedArray())
+                }
+                return cursor
+            }
             val rows: List<Map<String, Any?>> =
                 when (uri.pathSegments.firstOrNull()) {
                     "calendars" ->

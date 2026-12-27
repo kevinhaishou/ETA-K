@@ -21,7 +21,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 /**
  * 主进程显式依赖与运行时装配容器。
@@ -44,16 +43,25 @@ internal class AppContainer(
 
     /**
      * 按依赖顺序完成主进程同步装配，并启动非阻塞后台预热任务。
+     *
+     * 预测性返回手势只在系统层面设置一个开关，不参与主流程；首次读 DataStore
+     * 可能触发文件 IO，放在后台协程里异步应用，避免阻塞 Application.onCreate 主线程。
      */
     fun initialize() {
         TerminalRuntime.initialize(appContext)
         RootAccess.initialize(appContext)
         SettingsDataStore.init(appContext)
 
-        val predictiveBackEnabled = runBlocking(Dispatchers.IO) {
-            appearanceSettingsRepository.settings().predictiveBackEnabled
+        // 异步应用预测性返回开关：读取设置文件 + 反射调用都下放到 IO 线程。
+        applicationScope.launch {
+            runCatching {
+                val predictiveBackEnabled = appearanceSettingsRepository.settings().predictiveBackEnabled
+                PredictiveBackController.apply(appContext.applicationInfo, predictiveBackEnabled)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                AndroidAgentLogger.warn("Predictive back init failed: type=${error.safeLogType()}")
+            }
         }
-        PredictiveBackController.apply(appContext.applicationInfo, predictiveBackEnabled)
 
         agentMemoryRepository.init(appContext)
         providerRepository.init(appContext)

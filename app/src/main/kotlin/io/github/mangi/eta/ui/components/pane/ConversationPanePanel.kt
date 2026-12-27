@@ -129,6 +129,7 @@ import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -207,6 +208,13 @@ internal fun ConversationPanePanel(
             .groupBy { requireNotNull(it.projectId) }
     }
     val containerColor = conversationPaneContainerColor()
+    // 壁纸模式下侧栏不再叠任何底色，让壁纸与对话页原样一致；顶栏等子块单独用低透明玻璃。
+    val wallRev by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    val hasWall = remember(wallRev) {
+        io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+            io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+    }
+    val panelColor = if (hasWall) Color.Transparent else containerColor
     val paneBackdrop = rememberGlassBackdrop(containerColor)
     val barInsets = rememberSaveable(saver = PaneBarInsets.Saver) { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -338,7 +346,7 @@ internal fun ConversationPanePanel(
         modifier = modifier
             .width(width)
             .fillMaxHeight()
-            .background(containerColor),
+            .background(panelColor),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 测量顶栏与底栏真实高度（含安全区与 IME）同步给滚动画布；模糊层随滚动距离动态淡入，无需多垫外延空白。
@@ -348,7 +356,7 @@ internal fun ConversationPanePanel(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(containerColor)
+                            .background(panelColor)
                             .then(bodyCaptureModifier),
                     ) {
                         LazyColumn(

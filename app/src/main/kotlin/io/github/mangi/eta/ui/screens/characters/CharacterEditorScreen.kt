@@ -171,6 +171,35 @@ internal fun CharacterEditorScreen(
                         CharacterSectionHeader(stringResource(R.string.character_section_prompts))
                         CharacterTextField(stringResource(R.string.character_field_system_prompt), card.systemPrompt, { value -> store.updateDraft { it.withEdits(systemPrompt = value) } }, !store.busy)
                         CharacterTextField(stringResource(R.string.character_field_post_history_instructions), card.postHistoryInstructions, { value -> store.updateDraft { it.withEdits(postHistoryInstructions = value) } }, !store.busy)
+                        CharacterSectionHeader(stringResource(R.string.character_section_depth_prompt))
+                        val depthPrompt = card.depthPrompt
+                        CharacterTextField(
+                            stringResource(R.string.character_field_depth_prompt),
+                            depthPrompt?.prompt.orEmpty(),
+                            { value -> store.updateDraft {
+                                it.withDepthPrompt(value, it.depthPrompt?.depth ?: 4, it.depthPrompt?.role ?: "system")
+                            } },
+                            !store.busy,
+                            minLines = 3,
+                        )
+                        CharacterTextField(
+                            stringResource(R.string.character_field_depth),
+                            (depthPrompt?.depth ?: 4).toString(),
+                            { value -> value.toIntOrNull()?.takeIf { it >= 0 }?.let { nextDepth -> store.updateDraft {
+                                it.withDepthPrompt(it.depthPrompt?.prompt.orEmpty(), nextDepth, it.depthPrompt?.role ?: "system")
+                            } } },
+                            !store.busy,
+                            singleLine = true,
+                        )
+                        CharacterTextField(
+                            stringResource(R.string.character_field_depth_role),
+                            depthPrompt?.role ?: "system",
+                            { value -> value.trim().lowercase().takeIf { it in setOf("system", "user", "assistant") }?.let { nextRole -> store.updateDraft {
+                                it.withDepthPrompt(it.depthPrompt?.prompt.orEmpty(), it.depthPrompt?.depth ?: 4, nextRole)
+                            } } },
+                            !store.busy,
+                            singleLine = true,
+                        )
                         CharacterSectionHeader(stringResource(R.string.character_section_credits))
                         CharacterTextField(stringResource(R.string.character_field_creator_notes), card.creatorNotes, { value -> store.updateDraft { it.withEdits(creatorNotes = value) } }, !store.busy)
                         CharacterTextField(stringResource(R.string.character_field_tags), card.tags.joinToString("\n"), { value -> store.updateDraft { it.withEdits(tags = value.lines()) } }, !store.busy)

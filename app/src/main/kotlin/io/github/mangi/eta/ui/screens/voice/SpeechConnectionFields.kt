@@ -36,9 +36,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Boolean) {
     if (!synthesis) {
         when (store.settings.asr) {
+            // 系统识别使用本机 RecognitionService，没有接口地址与凭据可填。
+            AsrProvider.SYSTEM -> Unit
             AsrProvider.MIMO -> MimoAsrConnectionSection(store)
             AsrProvider.DEEPSEEK -> DeepSeekAsrConnectionSection(store)
             AsrProvider.OPENAI_COMPATIBLE -> OpenAiAsrConnectionSection(store)
+            // 本机离线识别：模型选择、下载/导入与校验都在设置区完成，没有接口地址或凭据。
+            AsrProvider.LOCAL -> LocalSpeechSection(store)
+            AsrProvider.OFFLINE -> OfflineAsrSection(store)
             AsrProvider.QWEN_REALTIME, AsrProvider.QWEN_FLASH, AsrProvider.QWEN_FILE, AsrProvider.DOUBAO ->
                 QwenDoubaoConnectionSection(store, synthesis = false)
         }
@@ -46,6 +51,8 @@ internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Bool
     }
     when (store.settings.tts) {
         TtsProvider.NONE -> Unit
+        TtsProvider.ANDROID -> SystemTtsSection(store)
+        TtsProvider.CLONE -> CloneVoiceSection()
         TtsProvider.QWEN, TtsProvider.DOUBAO -> QwenDoubaoConnectionSection(store, synthesis = true)
         TtsProvider.GEMINI -> GeminiConnectionSection(store)
         TtsProvider.MINIMAX -> MiniMaxConnectionSection(store)

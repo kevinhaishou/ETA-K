@@ -31,6 +31,7 @@ import io.github.mangi.eta.agent.voice.AssistantControlClient
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
 import io.github.mangi.eta.data.mind.MindSettings
@@ -45,7 +46,9 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.update.AppLatestRelease
 import io.github.mangi.eta.data.update.AppUpdateChecker
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
+import io.github.mangi.eta.ui.components.AgentRoundBudgetDialog
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.formatRoundBudgetSummary
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -280,6 +283,24 @@ private fun SettingsPageContent(
     val defaultEffortTitle = stringResource(R.string.settings_default_reasoning_effort)
     val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val defaultEffortEnabled = agentPrefs != null && effortOptions.size > 1
+
+    var roundBudget by remember(agentPrefs) {
+        mutableStateOf(Prefs.roundBudget(agentPrefs))
+    }
+    var showRoundBudgetDialog by remember { mutableStateOf(false) }
+    DisposableEffect(agentPrefs) {
+        val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
+            if (key == Prefs.Keys.AGENT_ROUND_BUDGET_JSON) {
+                roundBudget = Prefs.roundBudget(changedPrefs)
+            }
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val roundBudgetTitle = stringResource(R.string.round_budget_title)
+    val roundBudgetSummary = formatRoundBudgetSummary(roundBudget)
+
     var powerAssistantTarget by remember(prefs) {
         mutableStateOf(prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget())
     }
@@ -451,6 +472,25 @@ private fun SettingsPageContent(
                     },
                 )
             }
+
+            AgentRoundBudgetDialog(
+                show = showRoundBudgetDialog,
+                currentBudget = roundBudget,
+                backdrop = currentGlassOverlayBackdrop(),
+                onDismiss = { showRoundBudgetDialog = false },
+                onSave = { updated ->
+                    if (Prefs.setRoundBudget(updated, EtaApp.serviceInstance)) {
+                        roundBudget = updated
+                        showRoundBudgetDialog = false
+                    } else {
+                        Toast.makeText(
+                            context.applicationContext,
+                            context.getString(R.string.settings_write_failed),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
         },
     ) {
         item(key = "section_agent_title") {
@@ -480,6 +520,12 @@ private fun SettingsPageContent(
                         enabled = false,
                     )
                 }
+                ArrowPreference(
+                    title = roundBudgetTitle,
+                    summary = roundBudgetSummary,
+                    enabled = agentPrefs != null,
+                    onClick = { showRoundBudgetDialog = true },
+                )
             }
         }
 
@@ -568,6 +614,88 @@ private fun SettingsPageContent(
         }
         item(key = "section_tools") {
             SettingsGroupCard {
+                // 工具档位：在已有开关之上进一步收窄，不影响权限判定。
+                val toolProfiles = AgentToolProfile.entries
+                val toolProfileLabels = toolProfiles.map { profile ->
+                    stringResource(
+                        when (profile) {
+                            AgentToolProfile.FULL -> R.string.settings_tool_profile_full
+                            AgentToolProfile.DEV -> R.string.settings_tool_profile_dev
+                            AgentToolProfile.CHAT -> R.string.settings_tool_profile_chat
+                        },
+                    )
+                }
+                var savedToolProfile by remember(agentPrefs) {
+                    mutableStateOf(Prefs.toolProfile(agentPrefs))
+                }
+                GlassDropdownPreference(
+                    title = stringResource(R.string.settings_tool_profile),
+                    items = toolProfileLabels,
+                    selectedIndex = toolProfiles.indexOf(savedToolProfile).coerceAtLeast(0),
+                    backdrop = currentGlassOverlayBackdrop(),
+                    enabled = agentPrefs != null,
+                    onSelectedIndexChange = { index ->
+                        val chosen = toolProfiles.getOrNull(index) ?: AgentToolProfile.FULL
+                        val targetPrefs = agentPrefs
+                        if (targetPrefs != null &&
+                            putStringSync(targetPrefs, Prefs.Keys.AGENT_TOOL_PROFILE, chosen.wireValue)
+                        ) {
+                            savedToolProfile = chosen
+                        } else {
+                            Toast.makeText(
+                                context.applicationContext,
+                                context.getString(R.string.settings_write_failed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+                    // 双阶段编排开关：开启后规划层只读摸底、执行层按冻结方案落地。
+                    var orchestratorEnabled by remember(agentPrefs) {
+                        mutableStateOf(Prefs.orchestratorEnabled(agentPrefs))
+                    }
+                    SwitchPreference(
+                        title = stringResource(R.string.settings_orchestrator_title),
+                        summary = stringResource(R.string.settings_orchestrator_summary),
+                        checked = orchestratorEnabled,
+                        enabled = agentPrefs != null,
+                        onCheckedChange = { enabled ->
+                            val targetPrefs = agentPrefs
+                            if (targetPrefs != null &&
+                                runCatching {
+                                    targetPrefs.edit()
+                                        .putBoolean(Prefs.Keys.AGENT_ORCHESTRATOR_ENABLED, enabled)
+                                        .commit()
+                                }.getOrDefault(false)
+                            ) {
+                                orchestratorEnabled = enabled
+                            } else {
+                                Toast.makeText(
+                                    context.applicationContext,
+                                    context.getString(R.string.settings_write_failed),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
+                ArrowPreference(
+                    title = stringResource(R.string.token_usage_title),
+                    summary = stringResource(R.string.token_usage_summary),
+                    onClick = { onNavigate(AppRoute.TokenUsage) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.self_help_doctor_title),
+                    summary = stringResource(R.string.doctor_hero_desc_short),
+                    onClick = { onNavigate(AppRoute.SelfHelpDoctor) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SelfHelpDoctor),
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.app_inspect_settings_title),
+                    summary = stringResource(R.string.app_inspect_settings_row_summary),
+                    onClick = { onNavigate(AppRoute.AppInspectSettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AppInspectSettings),
+                )
                 ArrowPreference(
                     title = stringResource(R.string.settings_tools_list),
                     onClick = { onNavigate(AppRoute.Tools) },
@@ -611,11 +739,61 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AppearanceSettings),
                 )
                 ArrowPreference(
+                    title = stringResource(R.string.app_icon_title),
+                    summary = stringResource(R.string.app_icon_summary),
+                    onClick = { onNavigate(AppRoute.AppIconSettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AppIconSettings),
+                )
+                ArrowPreference(
+                    title = "自定义系统提示词",
+                    summary = "注入方式与破甲模式",
+                    onClick = { onNavigate(AppRoute.CustomSystemPrompt) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CustomSystemPrompt),
+                )
+                ArrowPreference(
+                    title = "技能市场",
+                    summary = "从 GitHub 安装技能包",
+                    onClick = { onNavigate(AppRoute.SkillMarket) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SkillMarket),
+                )
+                ArrowPreference(
+                    title = "插件",
+                    summary = "安装 JS 扩展，增加工具、面板与消息动作",
+                    onClick = { onNavigate(AppRoute.AgentPlugins) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AgentPlugins),
+                )
+                ArrowPreference(
+                    title = "分工模式",
+                    summary = "用便宜模型先出执行方案，再交给对话模型执行",
+                    onClick = { onNavigate(AppRoute.SplitPlanning) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SplitPlanning),
+                )
+                ArrowPreference(
+                    title = "GitHub 账号",
+                    summary = "设备码登录、远程 MCP 与终端 git 凭据同步",
+                    onClick = { onNavigate(AppRoute.GitHubAccount) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.GitHubAccount),
+                )
+                ArrowPreference(
+                    title = "通知触发自动化",
+                    summary = "收到匹配通知时自动提交动作指令",
+                    onClick = { onNavigate(AppRoute.NotificationAutomation) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.NotificationAutomation),
+                )
+                ArrowPreference(
                     title = stringResource(R.string.speech_settings_title),
                     onClick = { onNavigate(AppRoute.SpeechSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SpeechSettings),
                 )
                 LanguagePreference()
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = "敏感工具执行前确认",
+                    summary = "终端、写文件、改设备状态等操作先在聊天界面弹审批卡；关闭后直接执行",
+                    key = Prefs.Keys.AGENT_TOOL_APPROVAL_ENABLED,
+                    history = enhancementHistory,
+                )
                 SwitchPref(
                     context = context,
                     prefs = agentPrefs,
@@ -849,6 +1027,13 @@ private fun putStringSync(
 ): Boolean =
     runCatching { prefs.edit().putString(key, value).commit() }.getOrDefault(false)
 
+private fun putIntSync(
+    prefs: SharedPreferences,
+    key: String,
+    value: Int,
+): Boolean =
+    runCatching { prefs.edit().putInt(key, value).commit() }.getOrDefault(false)
+
 @Composable
 private fun PowerAssistantTarget.displayName(): String =
     when (this) {
@@ -906,6 +1091,10 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.ScheduledTasks
 
     AppRoute.Tools -> AppRoute.Tools
+    AppRoute.AgentPlugins,
+    is AppRoute.PluginDetail,
+    is AppRoute.PluginPanel,
+    -> AppRoute.AgentPlugins
     AppRoute.WebToolsSettings -> AppRoute.WebToolsSettings
 
     AppRoute.ImageGenSettings,
@@ -919,6 +1108,22 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.LinuxEnvironment
 
     AppRoute.AppearanceSettings -> AppRoute.AppearanceSettings
+
+    AppRoute.AppIconSettings -> AppRoute.AppIconSettings
+
+    AppRoute.TokenUsage -> AppRoute.TokenUsage
+    AppRoute.AppInspectSettings -> AppRoute.AppInspectSettings
+    AppRoute.SelfHelpDoctor -> AppRoute.SelfHelpDoctor
+
+    AppRoute.CustomSystemPrompt -> AppRoute.CustomSystemPrompt
+
+    AppRoute.SkillMarket -> AppRoute.SkillMarket
+
+    AppRoute.GitHubAccount -> AppRoute.GitHubAccount
+
+    AppRoute.SplitPlanning -> AppRoute.SplitPlanning
+
+    AppRoute.NotificationAutomation -> AppRoute.NotificationAutomation
 
     AppRoute.SpeechSettings,
     AppRoute.SpeechRecognition,

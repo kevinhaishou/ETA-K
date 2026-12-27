@@ -52,11 +52,14 @@ internal class AgentContextCompactor(
         retainRecentTail: Boolean = true,
     ): CompactionOutcome {
         controller.throwIfCancelled()
-        if (SignedToolContext.hasPendingResponse(messages)) {
+        if (SignedToolContext.blocksCompaction(messages)) {
             throw SignedToolContext.compactionFailure(messages)
         }
         val history = messages.subList(systemCount, messages.size)
-        val plan = selectSplitPlan(history, retainRecentTail)
+        // 签名按内容位置配对的协议（GenerateContent / Vertex）只折叠已完成的前置历史：
+        // 尾部活跃工具回合必须原样保留原生 parts，否则 functionResponse 会失去位置锚点。
+        val keepActiveSignedTail = SignedToolContext.allowsPrefixRewrite(messages)
+        val plan = selectSplitPlan(history, retainRecentTail, keepActiveSignedTail)
         val end = plan.end
         val protectedUser = plan.protectedUser
         val foldedSlice = history.take(end)
@@ -171,7 +174,8 @@ internal class AgentContextCompactor(
                 // 新摘要改变了前缀；旧原生回放项与思考签名不再代表同一份 Provider 上下文。
                 add(
                     when (message) {
-                        is AgentMessage.Assistant -> message.withoutReplayState()
+                        is AgentMessage.Assistant ->
+                            if (keepActiveSignedTail) message else message.withoutReplayState()
                         is AgentMessage.User -> if (message.isRunStart) message.copy(isRunStart = false) else message
                         is AgentMessage.System,
                         is AgentMessage.ToolResult,
@@ -207,14 +211,29 @@ internal class AgentContextCompactor(
     private fun selectSplitPlan(
         history: List<AgentMessage>,
         retainRecentTail: Boolean,
+        keepActiveSignedTail: Boolean = false,
     ): SplitPlan {
-        val candidates = (1..history.size).filter { canSplit(history, it) }
+        val candidates = if (keepActiveSignedTail) {
+            // 活跃签名回合内的工具结果必须留在尾部附近，折叠边界不得越过它们。
+            val earliestRetained = earliestRetainedSignedTailIndex(history)
+            (1..history.size).filter { canSplit(history, it) && it <= earliestRetained }
+        } else {
+            (1..history.size).filter { canSplit(history, it) }
+        }
         if (candidates.isEmpty()) {
             throw failure(
                 "CONTEXT_NOT_COMPACTABLE",
-                AppStrings.get(R.string.compactor_err_no_complete_batch, "没有可安全压缩的完整历史批次。"),
+                if (keepActiveSignedTail) {
+                    AppStrings.get(
+                        R.string.compactor_err_signed_tail_locked,
+                        "当前工具回合的签名与工具结果尚未配对，本轮没有可压缩的前置历史。",
+                    )
+                } else {
+                    AppStrings.get(R.string.compactor_err_no_complete_batch, "没有可安全压缩的完整历史批次。")
+                },
             )
         }
+        // 折叠区间内最后一个真实用户轮次：它之后（含）全部保留，避免已答完的旧轮次回填到摘要之后。
         val latestUserIndex = history.indexOfLast {
             it is AgentMessage.User && !it.isTransientObservation
         }
@@ -225,6 +244,9 @@ internal class AgentContextCompactor(
             history.lastIndex > latestUserIndex
 
         val maxEnd = candidates.last()
+        val lastRetainedUserIndex = history.indices.lastOrNull { index ->
+            index >= maxEnd && history[index].let { it is AgentMessage.User && !it.isTransientObservation }
+        } ?: -1
         var chosenEnd = maxEnd
         if (retainRecentTail && candidates.size > 1) {
             val messageSizes = history.map(::estimateMessageChars)
@@ -262,8 +284,10 @@ internal class AgentContextCompactor(
             }
         }
 
-        val protectedUser = if (!latestUserSettled && latestUserIndex in 0 until chosenEnd) {
-            history[latestUserIndex] as AgentMessage.User
+        // 语义澄清：最新用户轮次已被折叠（位于折叠区间内）时必须原样留出，否则摘要后接着回答的是旧问题；
+        // 它若落在保留尾部则无需保护（原样保留即可）。
+        val protectedUser = if (lastRetainedUserIndex in 0 until chosenEnd) {
+            history[lastRetainedUserIndex] as AgentMessage.User
         } else {
             null
         }
@@ -274,6 +298,39 @@ internal class AgentContextCompactor(
             hasRetainedTail = hasRetainedTail,
         )
     }
+
+    /**
+     * 尾部活跃签名回合的起点：最近的、仍被签名锁定的原生回放助手消息。
+     *
+     * 该助手消息必须与后续 functionResponse 保持在同一段未折叠的原始 parts 序列里；
+     * 它之前若还有同一批次的 assistantToolCalls（并行调用），一并保留以免拆散批次。
+     */
+    private fun earliestRetainedSignedTailIndex(history: List<AgentMessage>): Int {
+        val lockedIndex = history.indexOfLast { message ->
+            message is AgentMessage.Assistant && isLockedSignedTurn(message)
+        }
+        if (lockedIndex < 0) return history.size
+        var start = lockedIndex
+        val pendingCallIds = history[lockedIndex]
+            .let { (it as AgentMessage.Assistant).toolCalls.map { call -> call.id }.toMutableSet() }
+        history.slice(0 until lockedIndex).asReversed().forEach { message ->
+            if (message is AgentMessage.ToolResult) {
+                pendingCallIds.remove(message.toolCallId)
+            } else if (message is AgentMessage.Assistant) {
+                val callIds = message.toolCalls.map { call -> call.id }
+                if (callIds.any { it in pendingCallIds }) {
+                    start = history.indexOf(message)
+                    pendingCallIds.addAll(callIds)
+                    return@forEach
+                }
+                return@forEach
+            }
+        }
+        return start
+    }
+
+    private fun isLockedSignedTurn(message: AgentMessage.Assistant): Boolean =
+        message.replayState?.locksSignedToolChain == true && message.toolCalls.isNotEmpty()
 
     private fun hasCompactableNewContent(prefix: List<AgentMessage>): Boolean {
         val durable = prefix.filterNot { it is AgentMessage.User && it.isTransientObservation }

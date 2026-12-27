@@ -385,6 +385,10 @@ internal object SpeechModelCatalog {
     fun ttsPresets(provider: TtsProvider): List<TtsModelPreset> = ttsPresetsByProvider[provider].orEmpty()
 
     fun asrCapabilities(provider: AsrProvider): AsrCapabilities = when (provider) {
+        AsrProvider.SYSTEM -> AsrCapabilities(
+            streaming = true,
+            supportsModelSelection = false,
+        )
         AsrProvider.QWEN_REALTIME -> AsrCapabilities(
             streaming = true,
             supportsModelSelection = true,
@@ -421,6 +425,14 @@ internal object SpeechModelCatalog {
             supportsModelSelection = true,
             supportsOpenAiLanguage = true,
         )
+        AsrProvider.LOCAL -> AsrCapabilities(
+            streaming = true,
+            supportsModelSelection = false,
+        )
+        AsrProvider.OFFLINE -> AsrCapabilities(
+            streaming = false,
+            supportsModelSelection = false,
+        )
     }
 
     fun normalizeGeminiModelId(value: String): String {
@@ -455,6 +467,7 @@ internal object SpeechModelCatalog {
         val capabilities = asrCapabilities(settings.asr)
         val presets = asrPresets(settings.asr)
         return when (settings.asr) {
+            AsrProvider.SYSTEM -> ResolvedAsrModel(settings.asr, null, "system", null, capabilities)
             AsrProvider.QWEN_REALTIME -> {
                 val id = settings.qwenAsr.model.trim().ifEmpty { DEFAULT_QWEN_ASR_REALTIME_MODEL }
                 ResolvedAsrModel(settings.asr, presets.firstOrNull { it.id == id }, id, null, capabilities)
@@ -481,6 +494,8 @@ internal object SpeechModelCatalog {
                 val id = settings.openaiAsr.model.trim()
                 ResolvedAsrModel(settings.asr, presets.firstOrNull { it.id == id }, id, null, capabilities)
             }
+            AsrProvider.LOCAL -> ResolvedAsrModel(settings.asr, null, "local", null, capabilities)
+            AsrProvider.OFFLINE -> ResolvedAsrModel(settings.asr, null, settings.offlineModelId, null, capabilities)
         }
     }
 
@@ -628,6 +643,15 @@ internal object SpeechModelCatalog {
                     ),
                 )
             }
+            TtsProvider.ANDROID, TtsProvider.CLONE -> ResolvedTtsModel(
+                provider = settings.tts,
+                preset = null,
+                modelId = "",
+                streamModelId = null,
+                subModelId = null,
+                voiceGroup = "",
+                capabilities = TtsCapabilities(supportsModelSelection = false, supportsSessionStream = false),
+            )
         }
     }
 
@@ -638,6 +662,7 @@ internal object SpeechModelCatalog {
     ): SpeechSettings {
         val trimmed = modelId.trim()
         return when (settings.asr) {
+            AsrProvider.SYSTEM -> settings
             AsrProvider.QWEN_REALTIME -> settings.copy(qwenAsr = settings.qwenAsr.copy(model = trimmed))
             AsrProvider.QWEN_FLASH -> settings.copy(qwenAsr = settings.qwenAsr.copy(flashModel = trimmed))
             AsrProvider.QWEN_FILE -> settings.copy(qwenAsr = settings.qwenAsr.copy(fileModel = trimmed))
@@ -650,6 +675,8 @@ internal object SpeechModelCatalog {
             AsrProvider.MIMO -> settings.copy(mimoAsr = settings.mimoAsr.copy(model = trimmed))
             AsrProvider.DEEPSEEK -> settings
             AsrProvider.OPENAI_COMPATIBLE -> settings.copy(openaiAsr = settings.openaiAsr.copy(model = trimmed))
+            AsrProvider.LOCAL -> settings
+            AsrProvider.OFFLINE -> settings.copy(offlineModelId = trimmed)
         }
     }
 
@@ -666,7 +693,7 @@ internal object SpeechModelCatalog {
         val before = resolveTts(settings)
         val trimmed = modelId.trim()
         val updated = when (settings.tts) {
-            TtsProvider.NONE, TtsProvider.DEEPSEEK -> settings
+            TtsProvider.NONE, TtsProvider.DEEPSEEK, TtsProvider.ANDROID, TtsProvider.CLONE -> settings
             TtsProvider.QWEN -> settings.copy(
                 qwenTts = settings.qwenTts.copy(
                     model = trimmed,
@@ -716,6 +743,7 @@ internal object SpeechModelCatalog {
         TtsProvider.MIMO -> settings.mimoTts.voice
         TtsProvider.DEEPSEEK -> settings.deepseekTts.voice
         TtsProvider.OPENAI_COMPATIBLE -> settings.openaiTts.voice
+        TtsProvider.ANDROID, TtsProvider.CLONE -> ""
     }
 
     fun withVoice(settings: SpeechSettings, provider: TtsProvider, voice: String): SpeechSettings = when (provider) {
@@ -727,6 +755,7 @@ internal object SpeechModelCatalog {
         TtsProvider.MIMO -> settings.copy(mimoTts = settings.mimoTts.copy(voice = voice))
         TtsProvider.DEEPSEEK -> settings.copy(deepseekTts = settings.deepseekTts.copy(voice = voice))
         TtsProvider.OPENAI_COMPATIBLE -> settings.copy(openaiTts = settings.openaiTts.copy(voice = voice))
+        TtsProvider.ANDROID, TtsProvider.CLONE -> settings
     }
 
     private fun inferDoubaoVoiceGroup(resourceId: String): String = when {

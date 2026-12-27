@@ -29,11 +29,14 @@ import androidx.room.migration.Migration
         ScheduledTaskRunEntity::class,
         ProjectEntity::class,
         SubagentSessionEntity::class,
+        TokenUsageLedgerEntity::class,
         MindIngestWatermarkEntity::class,
         MindSuppressionTombstoneEntity::class,
         MindProactiveDispatchEntity::class,
     ],
-    version = 38,
+    // ETA-K 定制版数据库版本：本地 37→38(消息时间)→39(Token 账本)→40(账本标题快照)，
+    // 上游 v4.0.3 的 Mind 三张表并入为 40→41。已装机 ETA-K 为 v40，可走 40→41 升级。
+    version = 41,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -47,6 +50,8 @@ internal abstract class EtaDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
     abstract fun subagentSessionDao(): SubagentSessionDao
     abstract fun mindDao(): MindDao
+
+    abstract fun tokenUsageDao(): TokenUsageDao
 
     companion object {
         @Volatile
@@ -92,6 +97,9 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_35_36,
                         MIGRATION_36_37,
                         MIGRATION_37_38,
+                        MIGRATION_38_39,
+                        MIGRATION_39_40,
+                        MIGRATION_40_41,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -328,7 +336,56 @@ internal abstract class EtaDatabase : RoomDatabase() {
             database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
         }
 
+        /**
+         * 历史消息没有时间戳，统一按 0 写入；UI 对 0 不渲染时间，避免展示 1970 年。
+         */
+        /** 账本补会话标题快照，避免面板 join conversations 才能显示可读名。 */
+        internal val MIGRATION_39_40 = Migration(39, 40) { database ->
+            database.execSQL(
+                "ALTER TABLE token_usage_ledger ADD COLUMN conversation_title TEXT"
+            )
+        }
+
+        /** Token 用量账本：独立新表，不触碰既有消息数据。 */
+        internal val MIGRATION_38_39 = Migration(38, 39) { database ->
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS token_usage_ledger (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "day_key TEXT NOT NULL, " +
+                    "created_at INTEGER NOT NULL, " +
+                    "conversation_id TEXT, " +
+                    "run_id TEXT, " +
+                    "provider_name TEXT NOT NULL, " +
+                    "model_name TEXT NOT NULL, " +
+                    "request_kind TEXT NOT NULL, " +
+                    "input_tokens INTEGER NOT NULL, " +
+                    "output_tokens INTEGER NOT NULL, " +
+                    "reasoning_tokens INTEGER NOT NULL, " +
+                    "cached_tokens INTEGER NOT NULL)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_token_usage_ledger_created_at " +
+                    "ON token_usage_ledger(created_at)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_token_usage_ledger_conversation_id " +
+                    "ON token_usage_ledger(conversation_id)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_token_usage_ledger_day_key " +
+                    "ON token_usage_ledger(day_key)"
+            )
+        }
+
+        /** 历史消息没有时间戳，统一按 0 写入；UI 对 0 不渲染时间，避免展示 1970 年。 */
         internal val MIGRATION_37_38 = Migration(37, 38) { database ->
+            database.execSQL(
+                "ALTER TABLE conversation_messages ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0"
+            )
+        }
+
+        /** 上游 v4.0.3 的 Mind 三张表，ETA-K 中编排为 40→41（在本地账本迁移之后）。 */
+        internal val MIGRATION_40_41 = Migration(40, 41) { database ->
             database.execSQL(
                 "CREATE TABLE IF NOT EXISTS mind_ingest_watermarks (" +
                     "source_key TEXT NOT NULL, " +
@@ -409,6 +466,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 "CREATE TRIGGER IF NOT EXISTS conversations_mind_watermark_cleanup AFTER DELETE ON conversations " +
                     "BEGIN DELETE FROM mind_ingest_watermarks " +
                     "WHERE conversation_id = OLD.id OR source_key = ('conv:' || OLD.id); END"
+
             )
         }
 

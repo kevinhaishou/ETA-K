@@ -779,6 +779,7 @@
     <!-- AgentContextCompactor & AgentContextSummarizer errors -->
     <string name="compactor_err_no_complete_batch">No complete history batch is available to compact safely.</string>
     <string name="compactor_err_no_history">No history content is available to compact.</string>
+    <string name="compactor_err_signed_tail_locked">The current tool round\'s signatures are not yet paired with their tool results, so this round has no earlier history that can be compacted safely.</string>
     <string name="compactor_err_no_reduction">The summary did not reduce context size; the original context was kept.</string>
     <string name="summarizer_err_invalid_summary">The model did not return a complete, bounded summary; the original context was kept.</string>
     <string name="summarizer_err_truncated">The summary output was truncated before completion; the original context was kept.</string>

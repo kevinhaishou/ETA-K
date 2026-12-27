@@ -7,6 +7,8 @@ import io.github.mangi.eta.agent.appfunctions.AppFunctionsTool
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
+import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
+import io.github.mangi.eta.agent.inspect.AppInspectToolExecutor
 import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
 import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.RootAccess
@@ -28,6 +30,10 @@ import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
 import io.github.mangi.eta.agent.skill.SkillResourceReader
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListToolExecutor
 import io.github.mangi.eta.agent.terminal.DetachedTaskSupervisor
 import io.github.mangi.eta.agent.terminal.RootShellTerminalController
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
@@ -137,6 +143,14 @@ internal class AgentLocalTools(
         foregroundAction = ::executeForegroundIntent,
     )
     private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable, imageBudgetProvider)
+    private val appInspectTools = AppInspectToolExecutor(
+        context = context,
+        runRootCommand = { command, timeoutMs, maxBytes, input ->
+            rootCommandExecutor.execute(command, timeoutMs, maxBytes, input)
+        },
+        rootAvailable = rootAvailable,
+        activeDisplayId = { activeDisplayId },
+    )
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
@@ -305,10 +319,10 @@ internal class AgentLocalTools(
                     }
                 }
                 "browser_use" -> browserUse(args, toolCall.id)
-                "web_search", "fetch_url" -> {
-                    if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
-                    else textResult(webTools.execute(effectiveName, args))
-                }
+                // image_search 曾漏在这条分支之外：模型目录里有它、执行侧没有，
+                // 调用必然落到 else 返回 UNKNOWN_TOOL。三者都是纯 HTTP 抓取，
+                // 不依赖浏览器会话，因此也不再受 browserToolsEnabled 限制。
+                "web_search", "image_search", "fetch_url" -> textResult(webTools.execute(effectiveName, args))
                 "observe_screen" -> guiTools.observeScreen(args, guiGeneration)
                 "release_gui" -> {
                     guiTools.clearObservation()
@@ -359,6 +373,9 @@ internal class AgentLocalTools(
                 "skills_list_curated" -> textResult(skillTools.listCurated())
                 "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
+                AgentTaskListToolCatalog.TOOL_NAME -> TaskListToolExecutor.execute(args)
+                AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionToolExecutor.execute(args)
+                AppInspectToolCatalog.TOOL_NAME -> textResult(appInspectTools.execute(args))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

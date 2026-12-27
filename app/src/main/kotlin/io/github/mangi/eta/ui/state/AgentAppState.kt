@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.ui.components.chat.ChatQuote
+import io.github.mangi.eta.ui.components.chat.ChatQuoteCodec
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.model.AgentComposerDirectives
@@ -66,6 +68,7 @@ import io.github.mangi.eta.data.repository.backup.EtaBackupRepository
 import io.github.mangi.eta.data.repository.backup.EtaBackupSummary
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import io.github.mangi.eta.data.repository.TokenUsageRepository
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -240,7 +243,13 @@ internal class AgentAppState(
     var composerUiState by mutableStateOf(ComposerUiState())
         private set
 
-    private val composerController: ComposerAutocompleteController by lazy(LazyThreadSafetyMode.NONE) {
+    /**
+     * 当前输入框挂着的引用。不参与会话持久化：引用是一次性的发送前缀，
+     * 提交后就随消息正文进入历史，草稿本身不需要记忆引用。
+     */
+    var quotedMessage by mutableStateOf<ChatQuote?>(null)
+        private set
+private val composerController: ComposerAutocompleteController by lazy(LazyThreadSafetyMode.NONE) {
         ComposerAutocompleteController(
             scope = scope,
             registry = ComposerSuggestionRegistry.createDefault(
@@ -332,6 +341,10 @@ internal class AgentAppState(
 
     init {
         refreshConversationSummaries()
+        // 冷启动时首屏先显示会话索引，再异步加载选中会话正文，避免主线程阻塞。
+        selectedConversationId?.let { id ->
+            if (conversationsById[id]?.isConversationLoaded == false) selectConversation(id)
+        }
         observeRuntimeSelection()
         observeDefaultReasoningPreferences()
         observeCharacterUpdates()
@@ -1117,6 +1130,7 @@ internal class AgentAppState(
                                 UserMessageUi(
                                     id = "user-$runId",
                                     content = taskPrompt,
+                                    createdAt = System.currentTimeMillis(),
                                 ) +
                                 AgentMessageUi(
                                     id = "assistant-$runId",
@@ -1227,8 +1241,19 @@ internal class AgentAppState(
                 thinkingEnabled = archivedEffort.enablesReasoning,
                 reasoningEffort = archivedEffort,
                 pendingImages = emptyList(),
-                proactiveLead = importedProactiveLead,
-                messages = existingState.messages + appendedMessages,
+                messages = existingState.messages +
+                    UserMessageUi(
+                        id = "user-$runId",
+                        content = payload.userText,
+                        images = archivedRun.userImagePreviews,
+                        createdAt = archivedRun.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    ) +
+                    AgentMessageUi(
+                        id = "assistant-$runId",
+                        content = "",
+                        isStreaming = true,
+                        renderMarkdown = false,
+                    ),
             )
         )
         archivedRun.events.forEach { event -> applyRunEvent(runId, event) }
@@ -1321,6 +1346,33 @@ internal class AgentAppState(
                 throw cancelled
             } catch (failure: Exception) {
                 AndroidAgentLogger.warn("Agent conversation search failed: type=${failure.safeLogType()}")
+            }
+        }
+    }
+
+    /** Deferred resume after the first frame, so DataStore IO never blocks startup. */
+    fun applyDeferredStartupResume() {
+        if (selectedConversationId != null || homeState.messages.isNotEmpty() || homeState.input.isNotBlank()) return
+        scope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                AgentConversationStore.load(
+                    appContext,
+                    initialSelection = AgentConversationStore.InitialSelection.Persisted,
+                    loadSelectedContent = false,
+                )
+            }
+            withContext(Dispatchers.Main.immediate) {
+                val id = snapshot.selectedConversationId ?: return@withContext
+                if (selectedConversationId != null || homeState.messages.isNotEmpty() || homeState.input.isNotBlank()) return@withContext
+                conversationsById = snapshot.conversationsById
+                conversationTitles = snapshot.titles
+                conversationUpdatedAt = snapshot.updatedAt
+                conversationPinnedIds = snapshot.pinnedIds
+                conversationProjectIds = snapshot.projectIds
+                projects = snapshot.projects
+                conversationPersistence = AgentConversationPersistence(snapshot)
+                refreshConversationSummaries()
+                selectConversation(id)
             }
         }
     }
@@ -2145,6 +2197,14 @@ internal class AgentAppState(
         ) {
             return
         }
+        // 引用作为正文前缀提交：模型侧看到一条普通的带引言用户消息，无需额外通道。
+        val quote = quotedMessage
+        if (quote != null) quotedMessage = null
+        val outgoing = if (quote != null && prompt.isNotBlank()) {
+            ChatQuoteCodec.encode(quote, prompt)
+        } else {
+            prompt
+        }
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
                 val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return
@@ -2187,7 +2247,7 @@ internal class AgentAppState(
         if (homeState.isStreaming) {
             val candidateQueued = QueuedMessageUi(
                 id = "queue-${UUID.randomUUID()}",
-                content = prompt,
+                content = outgoing,
                 pendingImages = pendingImages,
                 pendingFileReferences = mergedPendingFiles,
                 immediateInterrupt = false,
@@ -2259,7 +2319,7 @@ internal class AgentAppState(
         dispatchMessageToConversation(
             conversationId = conversationId,
             state = homeState,
-            prompt = prompt,
+            prompt = outgoing,
             pendingImages = pendingImages,
             pendingFileReferences = mergedPendingFiles,
             explicitSkills = explicitSkills,
@@ -2381,6 +2441,9 @@ internal class AgentAppState(
             content = persistedUserContent,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
+            // 编辑重发沿用原消息时间，避免气泡时间跳动；新消息取当前时刻。
+            createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L }
+                ?: System.currentTimeMillis(),
         )
         val history = editBoundary?.historyPrefix ?: state.history
         val messages = if (editBoundary == null) {
@@ -2537,6 +2600,61 @@ internal class AgentAppState(
                 messageEdit = null,
             )
         )
+    }
+
+    /**
+     * 引用一条已存在的消息：把它的可见正文摘成引用条挂在输入框上。
+     *
+     * 引用只在当前会话内有效，切换会话时由 [updateCurrentConversation] 之外的
+     * 会话切换路径自然丢弃（引用条不参与持久化）。
+     */
+    fun beginMessageQuote(messageId: String) {
+        if (homeState.isCompacting || isBranchingCurrentConversation) return
+        val message = homeState.messages.firstOrNull { it.id == messageId } ?: return
+        val raw = when (message) {
+            is UserMessageUi -> ChatQuoteCodec.splitForDisplay(message.content).second
+                .ifBlank { message.content }
+            is AgentMessageUi -> message.content
+            else -> return
+        }
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        val fromUser = message is UserMessageUi
+        quotedMessage = ChatQuote(
+            messageId = messageId,
+            fromUser = fromUser,
+            snippet = text,
+        )
+        if (homeState.isStreaming && homeState.input.isBlank()) return
+    }
+
+    fun clearMessageQuote() {
+        quotedMessage = null
+    }
+
+    /**
+     * 应用插件动作产生的草稿文本。
+     *
+     * 由插件返回的 prefill 直接覆盖输入框：这一步只改草稿、不自动发送，用户仍能
+     * 过目与修改。配合 inputSyncVersion 让输入框重建并重新聚焦。
+     */
+    fun applyPluginDraft(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        updateCurrentConversation(
+            homeState.copy(
+                input = trimmed,
+                inputSyncVersion = homeState.inputSyncVersion + 1,
+                focusInputOnSync = true,
+            ),
+            updateTimestamp = false,
+        )
+    }
+
+    /** 插件动作的轻量反馈，统一走 Toast，不侵入对话流。 */
+    fun notifyPluginAction(message: String?) {
+        val text = message?.takeIf { it.isNotBlank() } ?: return
+        Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show()
     }
 
     fun messageRevisionImpact(messageId: String): MessageRevisionImpact? =
@@ -3092,6 +3210,39 @@ internal class AgentAppState(
             applyConversationHistoryResult(runId, result.transcript, result.contextSnapshot, !result.ok || result.contextSnapshot != null)
         }
         val pendingTurnUsage = conversationsById[completedConversationId]?.liveTurnUsage?.usage
+        // 用量账本必须在这里落账：下面各个分支会把 liveTurnUsage 置空，之后再也拿不到本段用量。
+        // 兜底：某些路径（如仅有工具轮、或结算时在途统计已落进消息）liveTurnUsage 为空，
+        // 此时退化为读本轮最后一条 assistant 消息上已结算的 usage，避免整轮丢账。
+        val ledgerUsage = pendingTurnUsage
+            ?: conversationsById[completedConversationId]?.messages
+                ?.asReversed()
+                ?.filterIsInstance<AgentMessageUi>()
+                ?.firstOrNull { it.usage != null }
+                ?.usage
+        ledgerUsage?.let { settleUsage ->
+            // 把会话绑定的 modelId 解析成可读的服务商名与模型名，避免账本里只剩 UUID。
+            val bound = conversationsById[completedConversationId]?.modelId
+                ?.let { id -> providers.enabledModel(id) }
+            val boundModelId = conversationsById[completedConversationId]?.modelId.orEmpty()
+            scope.launch {
+                TokenUsageRepository.record(
+                    context = appContext,
+                    conversationId = completedConversationId,
+                    runId = runId,
+                    providerName = bound?.provider?.name
+                        ?: bound?.provider?.id.orEmpty(),
+                    modelName = bound?.model?.displayName
+                        ?: boundModelId,
+                    requestKind = when {
+                        result.operation == AgentRuntimeWire.OP_COMPACT -> "compact"
+                        rewriting -> "rewrite"
+                        else -> "chat"
+                    },
+                    usage = settleUsage,
+                    conversationTitle = conversationTitles[completedConversationId],
+                )
+            }
+        }
         when {
             result.operation == AgentRuntimeWire.OP_COMPACT ||
                 conversationsById[conversationIdForRun(runId)]?.isCompacting == true -> {
@@ -3300,7 +3451,11 @@ internal class AgentAppState(
             updateConversation(
                 conversationId = conversationId,
                 state = state.copy(
-                    messages = settled.messages + UserMessageUi(id = id, content = text),
+                    messages = settled.messages + UserMessageUi(
+                        id = id,
+                        content = text,
+                        createdAt = System.currentTimeMillis(),
+                    ),
                     liveTurnUsage = settled.liveTurnUsage,
                 ),
             )

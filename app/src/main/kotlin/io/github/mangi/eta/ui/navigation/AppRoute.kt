@@ -78,6 +78,47 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object AppearanceSettings : AppRoute
 
+    /** 应用图标与桌面快捷方式。 */
+    @Serializable
+    data object AppIconSettings : AppRoute
+
+    /** Token 用量面板。 */
+    @Serializable
+    data object TokenUsage : AppRoute
+    data object AppInspectSettings : AppRoute
+    data object SelfHelpDoctor : AppRoute
+
+    /** 自定义系统提示词 / 破甲设置。 */
+    @Serializable
+    data object CustomSystemPrompt : AppRoute
+
+    /** 技能市场。 */
+    @Serializable
+    data object SkillMarket : AppRoute
+
+    /** GitHub 账号与终端凭据同步。 */
+    @Serializable
+    data object GitHubAccount : AppRoute
+
+    /** 分工模式（规划模型先出方案）。 */
+    @Serializable
+    data object SplitPlanning : AppRoute
+
+    /** 插件中心与插件详情。 */
+    @Serializable
+    data object AgentPlugins : AppRoute
+
+    @Serializable
+    data class PluginDetail(val pluginId: String) : AppRoute
+
+    /** 插件声明的独立原生面板。 */
+    @Serializable
+    data class PluginPanel(val pluginId: String, val panelId: String) : AppRoute
+
+    /** 通知触发自动化规则与触发记录。 */
+    @Serializable
+    data object NotificationAutomation : AppRoute
+
     @Serializable
     data object SpeechSettings : AppRoute
 

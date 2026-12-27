@@ -43,8 +43,14 @@ internal object SubagentSessionStore {
         val modelDisplayName: String = "",
         val history: List<AgentModelClient.ConversationMessage> = emptyList(),
         val hasSensitiveReads: Boolean = false,
+        /** 创建时使用的 Profile 名；null 表示未指定（默认执行型）。 */
+        val profileName: String? = null,
         val createdAt: Long = System.currentTimeMillis(),
     )
+
+    /** 查询某会话作用域下指定子智能体的记录（不占用于运行）。 */
+    fun peek(sessionScopeKey: String, subagentId: String): SessionRecord? =
+        synchronized(lock) { memoryBuckets[sessionScopeKey]?.records?.get(subagentId) }
 
     class ActiveHandle(
         val parentRunId: String,
@@ -98,6 +104,7 @@ internal object SubagentSessionStore {
         forked: Boolean,
         initialHistory: List<AgentModelClient.ConversationMessage>,
         controller: AgentRunController,
+        profileName: String? = null,
     ): CreateOutcome {
         val trimmedName = requestedName?.trim().orEmpty()
         if (trimmedName.isNotEmpty() && !isValidSubagentName(trimmedName)) {
@@ -161,6 +168,7 @@ internal object SubagentSessionStore {
                 readonly = readonly,
                 forked = forked,
                 history = boundedSeed,
+                profileName = profileName,
                 createdAt = now,
             )
             val handle = ActiveHandle(

@@ -15,10 +15,12 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.state.AgentAppState
 import io.github.mangi.eta.ui.state.AgentConversationStore
 import io.github.mangi.eta.ui.state.AgentMemoryStore
+import io.github.mangi.eta.ui.state.AgentPluginsStore
 import io.github.mangi.eta.ui.state.AgentSkillsStore
 import io.github.mangi.eta.ui.state.PermissionHealthStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Activity 级状态所有者；配置变更只重建 UI，不替换正在运行的 Agent 会话。
@@ -40,11 +42,14 @@ internal class AgentAppViewModel(
                 savedSession = savedStateHandle.get<Bundle>(KEY_SESSION_STATE),
                 startupMode = resolveStartupConversationMode(),
             ),
+            // 首屏只同步加载会话索引；选中会话的正文放到后台加载，避免冷启动卡顿。
+            loadSelectedContent = false,
         ),
     )
     val skills = AgentSkillsStore(application, viewModelScope)
     val memory = AgentMemoryStore(application, viewModelScope)
     val permissionHealth = PermissionHealthStore(application, viewModelScope)
+    val plugins = AgentPluginsStore(application, viewModelScope)
     private val terminalHost = TerminalSessionHost.get(application)
     val terminalStore = terminalHost.terminal
     val consoleStore = terminalHost.console
@@ -56,6 +61,12 @@ internal class AgentAppViewModel(
                     KEY_SELECTED_CONVERSATION_ID,
                     state.conversationPaneState.selectedConversationId,
                 )
+            }
+        }
+        // DataStore 读取放到首帧之后；未预热时仍保持用户设置的 RESUME_LAST 语义。
+        viewModelScope.launch(Dispatchers.IO) {
+            if (RuntimeConfigRepository.startupConversationMode() == StartupConversationMode.RESUME_LAST) {
+                withContext(Dispatchers.Main.immediate) { state.applyDeferredStartupResume() }
             }
         }
     }
@@ -77,8 +88,8 @@ internal class AgentAppViewModel(
 }
 
 private fun resolveStartupConversationMode(): StartupConversationMode =
-    RuntimeConfigRepository.cachedStartupConversationMode()
-        ?: runBlocking(Dispatchers.IO) { RuntimeConfigRepository.startupConversationMode() }
+    // ViewModel 在主线程创建，不能为读取 DataStore 阻塞首帧；未预热时使用同一默认值。
+    RuntimeConfigRepository.cachedStartupConversationMode() ?: StartupConversationMode.NEW_CONVERSATION
 
 internal fun resolveStartupConversationSelection(
     savedSession: Bundle?,

@@ -46,6 +46,8 @@ import io.github.mangi.eta.ui.components.browser.BrowserReceiptStrip
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -116,6 +118,19 @@ internal fun ToolActivityRow(
 ) {
     val running = message.status == ToolActivityStatusUi.Running
     val elapsedSeconds = rememberRunningSeconds(message.id, running)
+    if (message.toolName == AgentTaskListToolCatalog.TOOL_NAME) {
+        val snapshot = remember(message.command) {
+            TaskListSnapshot.decode(message.command)
+        }
+        if (snapshot != null) {
+            ArchivedTaskListWorkRow(
+                snapshot = snapshot,
+                running = running,
+                modifier = modifier,
+            )
+            return
+        }
+    }
     if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
         val snapshot = remember(message.command, message.argumentsSummary, message.resultSummary, message.status) {
             SubagentActivitySnapshot.decode(message.command) ?: SubagentActivitySnapshot(
@@ -170,22 +185,16 @@ internal fun ToolActivityRow(
         )
     }
     val isTerminal = message.isTerminalTool()
-    val terminalFirstCmd = remember(isTerminal, message.command) {
-        if (isTerminal) extractTerminalFirstCommand(message.command) else null
-    }
     val terminalExitCode = remember(isTerminal, failed, message.resultSummary) {
         if (isTerminal && failed) extractTerminalExitCode(message.resultSummary) else null
     }
     val title = when {
         filePresentation != null -> filePresentation.title
-        terminalFirstCmd != null -> {
-            val baseLabel = toolDisplayName(message.toolName)
-            if (message.argumentsSummary.contains("Linux", ignoreCase = true)) {
-                "$baseLabel (Linux) · $terminalFirstCmd"
-            } else {
-                "$baseLabel · $terminalFirstCmd"
-            }
-        }
+        isTerminal -> resolveTerminalDisplayTitle(
+            argumentsSummary = message.argumentsSummary,
+            command = message.command,
+            displayName = toolDisplayName(message.toolName),
+        )
         else -> message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) }
     }
     val subtitle = when {
@@ -355,7 +364,13 @@ internal fun ToolGroupRow(
             group.calls.count { it.status == ToolActivityStatusUi.Running },
         )
         running -> FileActivityPayload.decode(latest.command)?.oneLineSummary()?.takeIf(String::isNotBlank)
-            ?: (if (latest.isTerminalTool()) extractTerminalFirstCommand(latest.command) else null)
+            ?: (if (latest.isTerminalTool()) {
+                resolveTerminalDisplayTitle(
+                    argumentsSummary = latest.argumentsSummary,
+                    command = latest.command,
+                    displayName = toolDisplayName(latest.toolName),
+                )
+            } else null)
             ?: latest.argumentsSummary.takeIf(String::isNotBlank)
         group.failedCount > 0 -> pluralStringResource(
             R.plurals.work_summary_failed,

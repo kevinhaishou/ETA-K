@@ -17,6 +17,12 @@ import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.orchestrator.OrchestratorPlanSpec
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 
@@ -114,6 +120,11 @@ internal class AgentTraceFormatter {
             "open_system_panel" -> AppStrings.get(R.string.trace_arg_open_system_panel, "打开系统面板")
             "read_image" -> AppStrings.get(R.string.trace_arg_read_image, "查看图片")
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
+            AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
+            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> summarizeOrchestratorHandoffArguments(toolCall.argumentsJson)
+            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME ->
+                AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
+            AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.LEGACY_PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -162,6 +173,8 @@ internal class AgentTraceFormatter {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == AgentTaskListToolCatalog.TOOL_NAME) {
+            TaskListSnapshot.fromArgumentsJson(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name in AgentFileToolCatalog.names) {
             FileActivityPayload.initialFromArguments(toolCall.name, toolCall.argumentsJson)?.encodeForWire()
         } else if (toolCall.name in AgentPersonalResultFormatter.EXPANDABLE_PREVIEW_TOOLS) {
@@ -210,6 +223,60 @@ internal class AgentTraceFormatter {
                 action
             }
         }.getOrDefault(AppStrings.get(R.string.trace_arg_generate_image, "生成图片"))
+
+    private fun summarizeOrchestratorHandoffArguments(argumentsJson: String): String {
+        val base = AppStrings.get(R.string.trace_arg_handoff_executor, "交接执行层")
+        val spec = OrchestratorPlanSpec.fromArgumentsJson(argumentsJson) ?: return base
+        return "$base · ${spec.goal.take(40)}"
+    }
+
+    private fun summarizeOrchestratorHandoffResult(json: JSONObject): String {
+        val status = json.optString("status").trim()
+        val cycle = json.optString("cycle").trim()
+        return when {
+            status.isBlank() -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
+            cycle.isBlank() -> status
+            else -> "$status · $cycle"
+        }
+    }
+
+    private fun summarizeUserQuestionArguments(argumentsJson: String): String {
+        val base = AppStrings.get(R.string.tool_ask_user_question, "询问用户方案")
+        val spec = UserQuestionPromptSpec.fromArgumentsJson(argumentsJson) ?: return base
+        val header = spec.title.takeIf { it.isNotBlank() }
+            ?: spec.questions.firstOrNull()?.question.orEmpty()
+        return if (header.isBlank()) base else "$base · ${header.take(40)}"
+    }
+
+    private fun summarizeUserQuestionResult(json: JSONObject): String {
+        val count = json.optInt("question_count", 0)
+        return if (count > 0) {
+            "等待用户选择（${count} 题）"
+        } else {
+            AppStrings.get(R.string.trace_res_done, "完成")
+        }
+    }
+
+    private fun summarizeTaskListArguments(argumentsJson: String): String {
+        val base = AppStrings.get(R.string.tool_update_task_list, "更新任务清单")
+        val snap = TaskListSnapshot.fromArgumentsJson(argumentsJson) ?: return base
+        return if (snap.title.isNullOrBlank()) {
+            "$base · ${snap.completedCount}/${snap.totalCount}"
+        } else {
+            "$base · ${snap.title} (${snap.completedCount}/${snap.totalCount})"
+        }
+    }
+
+    private fun summarizeTaskListResult(json: JSONObject): String {
+        val completed = json.optInt("completed", 0)
+        val total = json.optInt("total", 0)
+        val current = json.optString("current").trim()
+        return when {
+            total <= 0 -> AppStrings.get(R.string.trace_res_done, "完成")
+            current.isNotEmpty() -> "$completed/$total · $current"
+            else -> "$completed/$total"
+        }
+    }
 
     fun summarizeOpenUriArguments(argumentsJson: String): String {
         val label = AppStrings.get(R.string.trace_arg_open_uri, "交给外部应用")
@@ -445,6 +512,11 @@ internal class AgentTraceFormatter {
             }
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentSubagentToolCatalog.LEGACY_PROFILE_TOOL_NAME -> json?.let(::summarizeSubagentProfileResult) ?: done
+            AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
+            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> json?.let(::summarizeOrchestratorHandoffResult) ?: done
+            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME ->
+                AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
+            AgentUserQuestionToolCatalog.TOOL_NAME -> json?.let(::summarizeUserQuestionResult) ?: done
             AgentConversationToolCatalog.READ_HISTORY ->
                 AppStrings.get(R.string.trace_res_history_read, "已读取历史分页")
             "observe_screen" -> if (result.images.isNotEmpty()) {

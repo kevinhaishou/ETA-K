@@ -108,7 +108,15 @@ internal class AgentRunMessageProjector(
             startAssistantBlock(runId, event, messages, replayEpochMs = replayEpochMs)
         is AgentEvent.AssistantBlockDelta -> when (event.kind) {
             AgentEvent.AssistantBlockKind.TEXT ->
-                appendTextDelta(runId, event.round, event.index, event.delta, messages)
+                appendTextDelta(
+                    runId = runId,
+                    round = event.round,
+                    index = event.index,
+                    delta = event.delta,
+                    messages = messages,
+                    // 实时运行没有 replayEpoch，取当前时刻；历史回放沿用原始时刻。
+                    createdAt = replayEpochMs ?: System.currentTimeMillis(),
+                )
             AgentEvent.AssistantBlockKind.THINKING ->
                 appendReasoningDelta(runId, event.round, event.index, event.delta, messages)
             AgentEvent.AssistantBlockKind.TOOL_CALL -> messages
@@ -473,6 +481,7 @@ internal class AgentRunMessageProjector(
         index: Int,
         delta: String,
         messages: List<AgentChatMessageUi>,
+        createdAt: Long = 0L,
     ): List<AgentChatMessageUi> {
         if (delta.isEmpty()) return messages
 
@@ -504,6 +513,7 @@ internal class AgentRunMessageProjector(
             content = delta,
             isStreaming = true,
             renderMarkdown = false,
+            createdAt = createdAt,
         )
     }
 
@@ -1140,6 +1150,13 @@ internal class AgentRunMessageProjector(
                 } else {
                     messages
                 }
+                // 兜底新建（流式未产出任何块）：用当前时刻作为气泡时间。
+                val fallbackCreatedAt = messages.asReversed()
+                    .filterIsInstance<AgentMessageUi>()
+                    .firstOrNull { isAssistantMessageForRun(it.id, runId) }
+                    ?.createdAt
+                    ?.takeIf { it > 0L }
+                    ?: System.currentTimeMillis()
                 return base + if (notice == null) {
                     AgentMessageUi(
                         id = id,
@@ -1147,6 +1164,7 @@ internal class AgentRunMessageProjector(
                         isStreaming = false,
                         renderMarkdown = true,
                         usage = settledUsage,
+                        createdAt = fallbackCreatedAt,
                     )
                 } else {
                     SystemNoticeMessageUi(id = id, code = notice, detail = detail, usage = settledUsage)

@@ -4,8 +4,10 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
+import io.github.mangi.eta.customization.CustomizationStore
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -29,7 +32,14 @@ internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    return rememberLayerBackdrop(backgroundColor = containerColor)
+    // 壁纸模式下默认 backdrop 必须透明，否则纯黑 surface 会把每个页面/弹层的壁纸盖死。
+    val wallRev by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    val hasWall = remember(wallRev) {
+        io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+            io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+    }
+    val effective = if (hasWall) Color.Transparent else containerColor
+    return rememberLayerBackdrop(backgroundColor = effective)
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =

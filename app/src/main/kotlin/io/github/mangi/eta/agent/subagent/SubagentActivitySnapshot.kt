@@ -237,6 +237,8 @@ internal data class SubagentActivitySnapshot(
         const val STOP_PROVIDER_ERROR = "provider_error"
         const val STOP_USER_CANCELLED = "user_cancelled"
         const val STOP_PARENT_CANCELLED = "parent_cancelled"
+        /** 请求用户拍板后本轮主动收束，等待用户在卡片上作答。 */
+        const val STOP_AWAITING_USER = "awaiting_user"
 
         const val MODE_READONLY = "readonly"
         const val MODE_FORK = "fork"

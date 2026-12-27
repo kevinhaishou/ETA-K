@@ -153,7 +153,57 @@ private class BlockConverter(
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        val rawBody = body.toString()
+        if (language != null && language.equals("mermaid", ignoreCase = true)) {
+            return MarkdownMermaid(
+                offset = node.startOffset,
+                spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseMermaid(rawBody),
+                isStreamingOpen = node.child(MarkdownTokenTypes.CODE_FENCE_END) == null,
+            )
+        }
+        // 富块：解析成功才降级，失败仍按普通代码块展示原文，避免内容丢失。
+        if (language != null) {
+            val lang = language.lowercase()
+            when (lang) {
+                "eta-gallery", "eta-images" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseImageGrid(rawBody)
+                    if (spec != null) return MarkdownImageGallery(node.startOffset, spec)
+                }
+                "eta-chart", "chart" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseChart(rawBody)
+                    if (spec != null) return MarkdownChart(node.startOffset, spec)
+                }
+                "eta-task", "eta-status" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseTaskStatus(rawBody)
+                    if (spec != null) return MarkdownTaskStatus(node.startOffset, spec)
+                }
+                "eta-video", "video" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseVideoCard(rawBody)
+                    if (spec != null) return MarkdownVideo(node.startOffset, spec)
+                }
+                "eta-doc", "eta-writing", "eta-document" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseDocumentBlock(rawBody)
+                    if (spec != null) return MarkdownDocCard(node.startOffset, spec)
+                }
+                "eta-ui", "eta-form" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseInteractiveUi(rawBody)
+                    if (spec != null) return MarkdownInteractiveUi(node.startOffset, spec)
+                }
+                "eta-list" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseListCard(rawBody)
+                    if (spec != null) return MarkdownListCard(node.startOffset, spec)
+                }
+                "eta-kv" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseKeyValueCard(rawBody)
+                    if (spec != null) return MarkdownKeyValueCard(node.startOffset, spec)
+                }
+                "eta-table" -> {
+                    val spec = io.github.mangi.eta.ui.markdown.rich.RichBlockParser.parseTableCard(rawBody)
+                    if (spec != null) return MarkdownTableCard(node.startOffset, spec)
+                }
+            }
+        }
+        return MarkdownCode(node.startOffset, language, AnnotatedString(rawBody))
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {
@@ -340,7 +390,18 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownAlert -> block.blocks.forEach(::collect)
             is MarkdownList -> block.items.forEach { item -> item.blocks.forEach(::collect) }
             is MarkdownTable -> (block.header + block.rows.flatten()).forEach(::collect)
-            is MarkdownRule -> Unit
+            is MarkdownRule,
+            is MarkdownMermaid,
+            is MarkdownImageGallery,
+            is MarkdownChart,
+            is MarkdownTaskStatus,
+            is MarkdownVideo,
+            is MarkdownDocCard,
+            is MarkdownInteractiveUi,
+            is MarkdownListCard,
+            is MarkdownKeyValueCard,
+            is MarkdownTableCard,
+            -> Unit
         }
     }
     this@revealKeys.forEach(::collect)
@@ -356,7 +417,18 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownAlert -> block.blocks.firstRevealKey()
             is MarkdownList -> block.items.firstOrNull()?.markerRevealKey
             is MarkdownTable -> block.header.firstOrNull { it.text.isNotEmpty() }?.revealKey
-            is MarkdownRule -> null
+            is MarkdownRule,
+            is MarkdownMermaid,
+            is MarkdownImageGallery,
+            is MarkdownChart,
+            is MarkdownTaskStatus,
+            is MarkdownVideo,
+            is MarkdownDocCard,
+            is MarkdownInteractiveUi,
+            is MarkdownListCard,
+            is MarkdownKeyValueCard,
+            is MarkdownTableCard,
+            -> null
         }
     }
     .firstOrNull()

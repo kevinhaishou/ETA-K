@@ -166,6 +166,8 @@ internal object RuntimeConfigRepository {
             deviceDirectTools = false,
             deviceSensitiveReadTools = false,
             deviceSensitiveActionTools = false,
+            appInspectTools = false,
+            appInspectAdvanced = false,
             subagentTools = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
@@ -232,6 +234,8 @@ internal object RuntimeConfigRepository {
             deviceDirectTools = primaryConfig.deviceDirectTools,
             deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
             deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
+            appInspectTools = primaryConfig.appInspectTools,
+            appInspectAdvanced = primaryConfig.appInspectAdvanced,
             subagentTools = primaryConfig.subagentTools,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
@@ -324,6 +328,9 @@ internal object RuntimeConfigRepository {
         val effectiveBaseUrl = provider.effectiveBaseUrlFor(model)
         val sourceType = resolveSourceType(provider, effectiveProtocol, effectiveBaseUrl)
         val reasoningCapabilities = reasoningCapabilities(provider, model)
+        val inspectConfig = io.github.mangi.eta.agent.inspect.AppInspectConfig.fromPreferences(
+            Prefs.localAgentPreferences(),
+        )
         return AgentModelClient.ModelConfig(
             providerId = provider.id,
             providerName = provider.name,
@@ -341,6 +348,9 @@ internal object RuntimeConfigRepository {
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            appInspectTools = inspectConfig.enabled,
+            appInspectAdvanced = inspectConfig.enabled &&
+                inspectConfig.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,

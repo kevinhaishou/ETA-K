@@ -140,6 +140,22 @@ class CharacterCardCodecTest {
     }
 
     @Test
+    fun depthPromptEditsPreserveOtherExtensionAndRemoveOnlyWhenBlank() {
+        val card = CharacterCardCodec.decodeJson("""{
+          "spec":"chara_card_v3","data":{"name":"角色","extensions":{"vendor":{"keep":true}}}
+        }""")
+        val edited = card.withDepthPrompt("插在最近消息前", 6, "assistant")
+        assertEquals(CharacterDepthPrompt("插在最近消息前", 6, "assistant"), edited.depthPrompt)
+        assertEquals(card.extensions["vendor"], edited.extensions["vendor"])
+        val restored = CharacterCardCodec.decodeJson(CharacterCardCodec.encodeJson(edited))
+        assertEquals(edited.depthPrompt, restored.depthPrompt)
+        assertEquals(card.extensions["vendor"], restored.extensions["vendor"])
+        val cleared = restored.withDepthPrompt("", 6, "assistant")
+        assertEquals(null, cleared.depthPrompt)
+        assertEquals(card.extensions["vendor"], cleared.extensions["vendor"])
+    }
+
+    @Test
     fun amplifiedCrossFieldMacrosFailBeforeBuildingUnboundedOutput() {
         val card = CharacterCardCodec.create("角色").withEdits(
             description = "{{scenario}}".repeat(100),

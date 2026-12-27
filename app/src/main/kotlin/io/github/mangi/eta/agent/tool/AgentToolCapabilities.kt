@@ -29,6 +29,7 @@ internal data class AgentToolCapabilities(
     val usageAllowed: Boolean = true,
     val locationAllowed: Boolean = true,
     val colorOs: Boolean = true,
+    val honorNotepad: Boolean = false,
     val calendarReadable: Boolean = true,
     val calendarWritable: Boolean = true,
     val flashlightAvailable: Boolean = true,
@@ -62,7 +63,10 @@ internal data class AgentToolCapabilities(
         val requirement = AgentToolRequirements.find(name) ?: return "UNKNOWN_TOOL"
         if (requirement.rootRequirement == RootRequirement.REQUIRED && !rootAvailable) return "ROOT_REQUIRED"
         if (requirement.lsposedRequirement == LsposedRequirement.REQUIRED && !lsposedAvailable) return "LSPOSED_REQUIRED"
-        if (requirement.colorOs && !colorOs) return "DEVICE_UNSUPPORTED"
+        if (requirement.colorOs && !colorOs) {
+            // Honor 便签使用独立 provider，能力上等价替代 ColorOS 的便签源。
+            if (!(name == "search_notes" && honorNotepad)) return "DEVICE_UNSUPPORTED"
+        }
         if (requirement.accessibility && !accessibilityAvailable && !accessibilityRecoveryAvailable) {
             return "ACCESSIBILITY_UNAVAILABLE"
         }
@@ -170,6 +174,9 @@ internal data class AgentToolCapabilities(
         fun isColorOsDevice(): Boolean = Build.MANUFACTURER.lowercase(Locale.ROOT) in
             setOf("oppo", "oneplus", "realme")
 
+        fun isHonorDevice(): Boolean =
+            Build.MANUFACTURER.lowercase(Locale.ROOT) == "honor"
+
         fun capture(context: Context): AgentToolCapabilities {
             val root = RootAccess.state.value
             return AgentToolCapabilities(
@@ -186,6 +193,7 @@ internal data class AgentToolCapabilities(
                     (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED),
                 colorOs = isColorOsDevice(),
+                honorNotepad = isHonorDevice(),
                 calendarReadable = io.github.mangi.eta.agent.device.CalendarPermissions.granted(context, false),
                 calendarWritable = io.github.mangi.eta.agent.device.CalendarPermissions.granted(context, true),
                 flashlightAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH),

@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -19,6 +21,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,7 +56,14 @@ fun ScaffoldPage(
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
+    // 设置页及子页不在 WallpaperPage 内，这里自查 store 决定是否铺壁纸。
+    val wallRev by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    val hasWall = remember(wallRev) {
+        io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+            io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+    }
+    val pageBackdrop = rememberGlassBackdrop(
+        if (hasWall) Color.Transparent else surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
@@ -89,8 +99,13 @@ fun ScaffoldPage(
         { scrollState.overscrollOffset = it }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (hasWall) {
+        io.github.mangi.eta.ui.components.ChatBackground()
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = if (hasWall) Color.Transparent else surfaceColor,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
@@ -133,6 +148,7 @@ fun ScaffoldPage(
             overlay()
         }
     }
+    }
 }
 
 /**
@@ -156,7 +172,14 @@ fun PageScaffold(
     ) -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
+    // 设置页及子页不在 WallpaperPage 内，这里自查 store 决定是否铺壁纸。
+    val wallRev by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    val hasWall = remember(wallRev) {
+        io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+            io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+    }
+    val pageBackdrop = rememberGlassBackdrop(
+        if (hasWall) Color.Transparent else surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
@@ -185,8 +208,13 @@ fun PageScaffold(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    if (hasWall) {
+        io.github.mangi.eta.ui.components.ChatBackground()
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = if (hasWall) Color.Transparent else surfaceColor,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
@@ -213,6 +241,7 @@ fun PageScaffold(
             }
             overlay()
         }
+    }
     }
 }
 

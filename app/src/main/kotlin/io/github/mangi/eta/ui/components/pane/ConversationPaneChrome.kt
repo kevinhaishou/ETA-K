@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import io.github.mangi.eta.customization.CustomizationStore
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,7 +143,16 @@ internal object ConversationPanelMetrics {
  * 在首页 [io.github.mangi.eta.ui.app.HomeChatTheme] 中与聊天主舞台 `surface` 及卡片 `surfaceContainer` 拉开层级。
  */
 @Composable
-internal fun conversationPaneContainerColor(): Color = MiuixTheme.colorScheme.surfaceVariant
+internal fun conversationPaneContainerColor(): Color {
+    // 侧栏位于 ChatBackgroundScaffold 外层，LocalChatBackgroundActive 在此恒为 false，必须直接查 store。
+    val revision by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    // 壁纸模式：侧栏完全不叠色，与对话页共用同一张壁纸。
+    return if (CustomizationStore.hasWallpaper() && CustomizationStore.wallpaperEnabled()) {
+        Color.Transparent
+    } else {
+        MiuixTheme.colorScheme.surfaceVariant
+    }
+}
 
 /**
  * 侧栏内分组卡片与浅色选中态共用的抬升块底色：

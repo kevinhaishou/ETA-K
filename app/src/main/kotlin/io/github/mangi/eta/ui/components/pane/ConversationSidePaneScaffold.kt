@@ -199,7 +199,15 @@ fun ConversationSidePaneScaffold(
             )
 
             val dividerBaseColor = MiuixTheme.colorScheme.dividerLine
-            val chatCanvasColor = MiuixTheme.colorScheme.surface
+            // 壁纸模式：主舞台不能铺不透明底色，否则会盖住全局壁纸。
+            // 侧栏位于 ChatBackgroundScaffold 外层，CompositionLocal 传不到，直接查 store。
+            val wallpaperRevision by io.github.mangi.eta.customization.CustomizationStore.revision
+                .collectAsState()
+            val wallpaperActive = remember(wallpaperRevision) {
+                io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+                    io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+            }
+            val chatCanvasColor = if (wallpaperActive) Color.Transparent else MiuixTheme.colorScheme.surface
             val isDark = chatCanvasColor.luminance() < 0.5f
             val contentHorizontalCutoutSides = if (isDockedRevealed) {
                 WindowInsetsSides.End
@@ -211,7 +219,7 @@ fun ConversationSidePaneScaffold(
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
-                    .background(conversationPaneContainerColor())
+                    .background(if (wallpaperActive) Color.Transparent else conversationPaneContainerColor())
                     // 仅窄屏抽屉启用全容器横向拖拽；停靠分栏模式放行主舞台内的代码块与表格横向滚动手势。
                     .anchoredDraggable(
                         state = paneState.dragState,
@@ -222,6 +230,10 @@ fun ConversationSidePaneScaffold(
                     ),
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
+                // 侧栏与对话页共用同一张壁纸：被推开露出的区域也铺壁纸，侧栏半透明面板叠在其上。
+                if (wallpaperActive) {
+                    io.github.mangi.eta.ui.components.ChatBackground()
+                }
                 // 窄屏下两个槽位按同一位移推移；平板停靠模式下右侧主舞台随侧栏伸缩实时重测宽度并排重排。
                 Layout(
                     modifier = Modifier.fillMaxSize(),

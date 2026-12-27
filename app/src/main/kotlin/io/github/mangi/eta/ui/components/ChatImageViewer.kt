@@ -114,6 +114,7 @@ internal class ChatImagePreviewer {
         placeholderBitmapProvider: ((Int) -> ImageBitmap?)? = null,
         sourceCornerRadius: Dp = 16.dp,
         onEditImage: ((String) -> Unit)? = null,
+        referers: List<String?> = emptyList(),
     ) {
         if (images.isEmpty()) return
         val safeIndex = initialIndex.coerceIn(0, images.lastIndex)
@@ -128,6 +129,7 @@ internal class ChatImagePreviewer {
             placeholderBitmapProvider = placeholderBitmapProvider,
             sourceCornerRadius = sourceCornerRadius,
             onEditImage = onEditImage,
+            referers = referers,
         )
         targetOpen = true
     }
@@ -164,6 +166,8 @@ internal class ChatImagePreviewRequest(
     val placeholderBitmapProvider: ((Int) -> ImageBitmap?)?,
     val sourceCornerRadius: Dp,
     val onEditImage: ((String) -> Unit)? = null,
+    /** 与 images 一一对应的防盗链 Referer；画廊图片来自第三方站点，缺了会被 403。 */
+    val referers: List<String?> = emptyList(),
 )
 
 internal val LocalChatImagePreviewer = compositionLocalOf<ChatImagePreviewer?> { null }
@@ -326,6 +330,11 @@ private fun ChatImageViewerOverlay(
             },
     ) {
         if (request.images.size == 1) {
+            val bitmap = rememberChatImageBitmap(
+                request.images[0],
+                maxDimensionPx = 2560,
+                referer = request.referers.getOrNull(0),
+            )
             val fullBitmap = rememberChatImageBitmap(request.images[0], maxDimensionPx = 2560)
             val placeholder = remember(request.id) { request.placeholderBitmapProvider?.invoke(0) }
             val sourceRect = request.sourceBoundsProvider?.invoke(0)?.translate(
@@ -370,6 +379,11 @@ private fun ChatImageViewerOverlay(
                 userScrollEnabled = pagerScrollEnabled,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
+                val bitmap = rememberChatImageBitmap(
+                    request.images[page],
+                    maxDimensionPx = 2560,
+                    referer = request.referers.getOrNull(page),
+                )
                 val fullBitmap = rememberChatImageBitmap(request.images[page], maxDimensionPx = 2560)
                 val placeholder = remember(request.id, page) { request.placeholderBitmapProvider?.invoke(page) }
                 val sourceRect = if (pagerState.currentPage == page) {

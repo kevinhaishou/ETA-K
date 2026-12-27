@@ -8,12 +8,15 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** WebView 保持在固定窗口内，进出动画由系统合成窗口，避免整页绘制裁剪介入网页渲染。 */
 class AgentBrowserActivity : ComponentActivity() {
@@ -26,6 +29,8 @@ class AgentBrowserActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         val session = BrowserSessionRegistry.get(sessionKey)
+        // 插件登录等场景需要直接打开指定页面：先取出，界面就绪后再导航。
+        val initialUrl = intent.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { it.isNotBlank() }
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
             setContent {
@@ -45,6 +50,14 @@ class AgentBrowserActivity : ComponentActivity() {
                         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                     },
                 ) {
+                    LaunchedEffect(initialUrl) {
+                        if (initialUrl != null) {
+                            // navigateFromUser 明确拒绝主线程调用，必须切到 IO 执行。
+                            withContext(Dispatchers.IO) {
+                                runCatching { session.navigateFromUser(applicationContext, initialUrl) }
+                            }
+                        }
+                    }
                     AgentBrowserScreen(session = session, onBack = ::finish)
                 }
             }
@@ -53,10 +66,13 @@ class AgentBrowserActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_SESSION_KEY = "io.github.mangi.eta.extra.BROWSER_SESSION_KEY"
+        private const val EXTRA_INITIAL_URL = "io.github.mangi.eta.extra.BROWSER_INITIAL_URL"
 
-        fun createIntent(context: Context, sessionKey: String): Intent {
+        fun createIntent(context: Context, sessionKey: String, initialUrl: String? = null): Intent {
             require(sessionKey.isNotBlank())
-            return Intent(context, AgentBrowserActivity::class.java).putExtra(EXTRA_SESSION_KEY, sessionKey)
+            return Intent(context, AgentBrowserActivity::class.java)
+                .putExtra(EXTRA_SESSION_KEY, sessionKey)
+                .putExtra(EXTRA_INITIAL_URL, initialUrl)
         }
     }
 }
