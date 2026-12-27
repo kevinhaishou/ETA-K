@@ -32,7 +32,7 @@ internal object AgentToolRequirements {
         }
         register(
             RootRequirement.NONE,
-            "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "fetch_url",
+            "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "image_search", "fetch_url",
             "observe_screen", "release_gui", "tap", "tap_area", "tap_element", "long_press",
             "long_press_element", "swipe", "scroll", "scroll_element", "type_text", "input_text",
             "replace_text", "clear_text", "set_clipboard", "get_clipboard", "paste_text",
@@ -44,7 +44,7 @@ internal object AgentToolRequirements {
             "mind_read", "mind_update", "mind_write_brief", "mind_forget",
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github",
-            "generate_image",
+            "generate_image", "ask_user", "update_task_list", "ask_user_question",
         )
         register(
             RootRequirement.PARTIAL,
@@ -61,7 +61,7 @@ internal object AgentToolRequirements {
             "search_calendar_events", "search_contacts", "search_call_history", "search_messages",
             "search_downloads", "search_notes", "search_coloros_recordings",
             "search_recording_summaries", "search_system_memories", "search_saved_places",
-            "search_qq_chat_images", "search_wechat_chat_images",
+            "search_qq_chat_images", "search_wechat_chat_images", "app_inspect",
         )
         PersonalSearchTools.names.forEach { put(it, LocalToolRequirement(RootRequirement.REQUIRED, colorOs = true)) }
         AgentPhoneToolCatalog.entries.forEach { entry ->

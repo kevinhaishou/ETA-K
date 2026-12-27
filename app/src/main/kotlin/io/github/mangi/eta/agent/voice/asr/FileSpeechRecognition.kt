@@ -7,6 +7,10 @@ import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.provider.SpeechModelCatalog
+import io.github.mangi.eta.agent.voice.offline.OfflineAsrCatalog
+import io.github.mangi.eta.agent.voice.offline.OfflineAsrEngine
+import io.github.mangi.eta.agent.voice.offline.OfflineAsrService
+import io.github.mangi.eta.agent.voice.offline.OfflineAsrStore
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -30,6 +34,11 @@ internal suspend fun recognizeSpeechFile(
 ): String = withContext(Dispatchers.IO) {
     withTimeout(300_000) {
         when (settings.asr) {
+            AsrProvider.SYSTEM ->
+                throw SpeechFailure(
+                    SpeechErrorCode.CONFIGURATION,
+                    "系统语音识别使用本机服务，不能走文件转写路径",
+                )
             AsrProvider.MIMO -> {
                 onProgress(AppStrings.get(R.string.voice_i18n_progress_recognizing, "正在识别"))
                 recognizeMimoSpeech(settings.mimoAsr, credentials.mimoAsr, wav)
@@ -47,6 +56,26 @@ internal suspend fun recognizeSpeechFile(
                 recognizeQwenShortAudio(settings, credentials, wav)
             }
             AsrProvider.QWEN_FILE -> recognizeQwenFile(context, settings, credentials, wav, onProgress)
+            AsrProvider.LOCAL ->
+                throw SpeechFailure(
+                    SpeechErrorCode.CONFIGURATION,
+                    "本机离线识别使用流式音频通道，不能走文件转写路径",
+                )
+            AsrProvider.OFFLINE -> {
+                // 文件转写：ONNX 需要 tokens，GGUF 只有一个权重文件。
+                val model = OfflineAsrCatalog.find(settings.offlineModelId)
+                    ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "还没有选择离线模型")
+                val modelFile = OfflineAsrStore.modelFile(context, model.id)
+                    ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "还没有导入模型文件")
+                val tokensFile = if (model.engine == OfflineAsrEngine.GGUF) {
+                    null
+                } else {
+                    OfflineAsrStore.tokensFile(context, model.id)
+                        ?: throw SpeechFailure(SpeechErrorCode.CONFIGURATION, "还没有导入 tokens.txt")
+                }
+                onProgress("正在本机识别")
+                OfflineAsrService.transcribe(context, wav, modelFile, tokensFile)
+            }
             AsrProvider.QWEN_REALTIME, AsrProvider.DOUBAO ->
                 throw SpeechFailure(
                     SpeechErrorCode.CONFIGURATION,

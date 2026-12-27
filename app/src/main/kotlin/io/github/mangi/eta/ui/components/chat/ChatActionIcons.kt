@@ -277,6 +277,35 @@ internal object ChatActionIcons {
         }
     }
 
+    /** 插件挂载面动作：一个六边形插头轮廓，与内置动作区分开。 */
+    val Plugin: ImageVector by lazy {
+        icon("ChatPlugin") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = STROKE,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(8f, 1.7f)
+                lineTo(13.4f, 4.8f)
+                verticalLineTo(11.2f)
+                lineTo(8f, 14.3f)
+                lineTo(2.6f, 11.2f)
+                verticalLineTo(4.8f)
+                close()
+            }
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = STROKE,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                // 内部一个触点，读作"可插拔的扩展"
+                moveTo(8f, 6.2f)
+                verticalLineTo(9.8f)
+            }
+        }
+    }
+
     val Database: ImageVector by lazy {
         icon("ChatDatabase") {
             path(

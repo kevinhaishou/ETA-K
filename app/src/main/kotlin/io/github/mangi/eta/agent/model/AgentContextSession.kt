@@ -74,7 +74,7 @@ internal class AgentContextSession(
 
     fun compact(force: Boolean = false, final: Boolean = false, retainRecentTail: Boolean = true) {
         val before = inputTokens
-        if (SignedToolContext.hasPendingResponse(messages)) {
+        if (SignedToolContext.blocksCompaction(messages)) {
             if (force) {
                 throw SignedToolContext.compactionFailure(messages)
             }

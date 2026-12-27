@@ -49,9 +49,14 @@ import io.github.mangi.eta.ui.components.RoleplayChatUi
 import io.github.mangi.eta.ui.components.TopBarBackButton
 import io.github.mangi.eta.ui.components.TopBarBackdrop
 import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.components.ChatBackground
+import io.github.mangi.eta.ui.components.isChatWallpaperActive
+import io.github.mangi.eta.ui.components.WallpaperPageIf
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
+import io.github.mangi.eta.customization.LocalChatBackgroundActive
+import io.github.mangi.eta.customization.pageBackgroundColor
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
@@ -86,7 +91,10 @@ import top.yukonga.miuix.kmp.icon.symbol.Sidebar
 import top.yukonga.miuix.kmp.icon.symbol.VolumeOff
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -163,10 +171,18 @@ internal fun AgentAppShell(
     val pageContent: @Composable () -> Unit = {
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
-        val pageBackdrop = rememberGlassBackdrop()
+        val wallpaperActive = isChatWallpaperActive()
+        val pageBackdrop = rememberGlassBackdrop(
+            if (wallpaperActive) Color.Transparent else MiuixTheme.colorScheme.surface,
+        )
         val horizontalCutoutSides = LocalHorizontalCutoutSides.current
+        // 首页的壁纸由 ConversationSidePaneScaffold 统一铺一次（侧栏与对话区共用同一张），
+        // 其余页面才由本层自绘，避免同屏画两遍导致亮度不一致。
+        val drawnByPane = currentRoute is AppRoute.Home && conversationPaneState != null
+        WallpaperPageIf(!drawnByPane) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor = if (wallpaperActive) Color.Transparent else MiuixTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + horizontalCutoutSides,
             ),
@@ -215,6 +231,7 @@ internal fun AgentAppShell(
                     content(padding)
                 }
             }
+        }
         }
     }
 
@@ -339,18 +356,29 @@ private fun HomeTopBar(
     centerContent: @Composable (Backdrop?) -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
+    // 首页壁纸模式下顶栏按钮采样不到壁纸，需改用深色玻璃 backdrop 与白色图标。
+    val wallActive = io.github.mangi.eta.customization.LocalChatBackgroundActive.current
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
     val sidebarIconTint by animateColorAsState(
-        targetValue = if (isDockedSidebarExpanded) {
-            MiuixTheme.colorScheme.primary
-        } else {
-            MiuixTheme.colorScheme.onSurface
+        targetValue = when {
+            isDockedSidebarExpanded -> MiuixTheme.colorScheme.primary
+            wallActive -> Color.White
+            else -> MiuixTheme.colorScheme.onSurface
         },
         animationSpec = tween(durationMillis = 180),
         label = "HomeSidebarButtonTint",
     )
     val progressiveSource = progressiveTopBarBackdrop(backdrop)
-    val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
+    // 壁纸模式下顶栏不能铺深色带，否则会出现黑色阴影。
+    val shellWallRev by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+    val shellHasWall = remember(shellWallRev) {
+        io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+            io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+    }
+    val bandBrush = remember(surfaceColor, shellHasWall) {
+        if (shellHasWall) Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        else GlassTopAppBarDefaults.bandBrush(surfaceColor)
+    }
     var backgroundCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val progressiveBackdrop = if (progressiveSource != null) {
         rememberLayerBackdrop(
@@ -363,6 +391,12 @@ private fun HomeTopBar(
         null
     }
     val buttonBackdrop = progressiveBackdrop ?: backdrop
+    // 壁纸模式下顶栏按钮用深色玻璃 backdrop，避免 fallback 成突兀的浅色实心圆钮。
+    val actionButtonBackdrop = if (wallActive) {
+        rememberLayerBackdrop(backgroundColor = Color.Black.copy(alpha = 0.42f))
+    } else {
+        buttonBackdrop
+    }
     val captureModifier = if (progressiveBackdrop != null) {
         Modifier
             .onGloballyPositioned { backgroundCoordinates = it }
@@ -373,7 +407,7 @@ private fun HomeTopBar(
 
     TopBarBackdrop(
         progressiveBackdrop = progressiveSource,
-        backgroundColor = surfaceColor,
+        backgroundColor = if (shellHasWall) Color.Transparent else surfaceColor,
         fallbackBrush = bandBrush,
         captureModifier = captureModifier,
     ) {
@@ -392,7 +426,7 @@ private fun HomeTopBar(
         ) {
             GlassIconButton(
                 onClick = onOpenConversationPane,
-                backdrop = buttonBackdrop,
+                backdrop = actionButtonBackdrop,
             ) {
                 Box {
                     Icon(
@@ -456,10 +490,18 @@ private fun TopBarOverflowMenu(
         if (autoReadEnabled) R.string.speech_disable_auto_read else R.string.speech_enable_auto_read,
     )
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
+    // 壁纸模式下三点按钮同样改用深色玻璃与白色图标，避免浅色实心圆钮突兀。
+    val wallActive = io.github.mangi.eta.customization.LocalChatBackgroundActive.current
+    val actionBackdrop = if (wallActive) {
+        rememberLayerBackdrop(backgroundColor = Color.Black.copy(alpha = 0.42f))
+    } else {
+        backdrop
+    }
+    val actionTint = if (wallActive) Color.White else MiuixTheme.colorScheme.onSurface
 
     GlassIconButton(
         onClick = { showMenu = true },
-        backdrop = backdrop,
+        backdrop = actionBackdrop,
         modifier = Modifier.glassPopupAnchor(
             anchor = moreAnchor,
             cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
@@ -471,7 +513,7 @@ private fun TopBarOverflowMenu(
             modifier = Modifier
                 .size(28.dp)
                 .glassPopupAnchorContent(moreAnchor),
-            tint = MiuixTheme.colorScheme.onSurface,
+            tint = actionTint,
             contentDescription = stringResource(R.string.action_more),
         )
     }
@@ -488,7 +530,7 @@ private fun TopBarOverflowMenu(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
                         contentDescription = null,
                         modifier = Modifier.size(28.dp),
-                        tint = MiuixTheme.colorScheme.onSurface,
+                        tint = actionTint,
                     )
                 },
             ) {
@@ -577,6 +619,18 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
     is AppRoute.SpeechOss -> stringResource(R.string.speech_oss_title)
     is AppRoute.AppearanceSettings -> stringResource(R.string.appearance_title)
+    is AppRoute.AppIconSettings -> stringResource(R.string.app_icon_title)
+    is AppRoute.TokenUsage -> stringResource(R.string.token_usage_title)
+    is AppRoute.AppInspectSettings -> stringResource(R.string.app_inspect_settings_title)
+    is AppRoute.SelfHelpDoctor -> stringResource(R.string.self_help_doctor_title)
+    is AppRoute.CustomSystemPrompt -> "自定义系统提示词"
+    is AppRoute.SkillMarket -> "技能市场"
+    is AppRoute.GitHubAccount -> "GitHub 账号"
+    is AppRoute.SplitPlanning -> "分工模式"
+    is AppRoute.AgentPlugins -> "插件"
+    is AppRoute.PluginDetail -> "插件详情"
+    is AppRoute.PluginPanel -> "插件面板"
+    is AppRoute.NotificationAutomation -> "通知触发自动化"
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
     is AppRoute.Memory -> stringResource(R.string.mind_studio_title)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)

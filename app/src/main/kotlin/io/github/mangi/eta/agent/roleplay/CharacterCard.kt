@@ -69,6 +69,29 @@ internal data class CharacterCard(val raw: JsonObject) {
 
     fun worldbookDraft(): CharacterBookDraft = CharacterWorldbookDraftCodec.read(this)
     fun withWorldbook(draft: CharacterBookDraft): CharacterCard = CharacterWorldbookDraftCodec.write(this, draft)
+
+    /** Update SillyTavern depth_prompt while preserving all unrelated extension keys. */
+    fun withDepthPrompt(prompt: String, depth: Int, role: String): CharacterCard {
+        require(depth >= 0) { "depth must be non-negative" }
+        require(role in setOf("system", "user", "assistant")) { "unsupported depth prompt role" }
+        val updatedExtensions = extensions.toMutableMap()
+        if (prompt.isBlank()) {
+            updatedExtensions.remove("depth_prompt")
+        } else {
+            updatedExtensions["depth_prompt"] = JsonObject(mapOf(
+                "prompt" to JsonPrimitive(prompt),
+                "depth" to JsonPrimitive(depth),
+                "role" to JsonPrimitive(role),
+            ))
+        }
+        val updatedData = JsonObject(data.toMutableMap().apply {
+            put("extensions", JsonObject(updatedExtensions))
+        })
+        return CharacterCard(JsonObject(raw.toMutableMap().apply {
+            if (raw["data"] is JsonObject) put("data", updatedData)
+            else put("extensions", JsonObject(updatedExtensions))
+        }))
+    }
     val depthPrompt: CharacterDepthPrompt?
         get() {
             val value = extensions["depth_prompt"] as? JsonObject ?: return null

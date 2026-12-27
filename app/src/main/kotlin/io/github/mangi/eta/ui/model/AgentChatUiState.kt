@@ -70,6 +70,8 @@ data class UserMessageUi(
     val content: String,
     val images: List<String> = emptyList(),
     val isEdited: Boolean = false,
+    /** 消息创建时间（epoch millis）；0 表示未知（历史数据迁移前），不渲染时间。 */
+    val createdAt: Long = 0L,
 ) : AgentChatMessageUi
 
 @Immutable
@@ -89,6 +91,8 @@ data class AgentMessageUi(
     val candidateCount: Int = 1,
     val selectedCandidate: Int = 0,
     val sources: List<MessageSourceUi> = emptyList(),
+    /** 消息创建时间（epoch millis）；0 表示未知（历史数据迁移前），不渲染时间。 */
+    val createdAt: Long = 0L,
 ) : AgentChatMessageUi
 
 enum class SystemNoticeCode(val wireValue: String) {

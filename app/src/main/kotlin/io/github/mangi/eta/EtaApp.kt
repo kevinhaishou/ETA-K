@@ -7,8 +7,11 @@ import android.os.Looper
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.github.GitHubAccountManager
+import io.github.mangi.eta.agent.planning.SplitPlanConfig
 import io.github.mangi.eta.agent.mcp.server.McpServerHostSettingsRepository
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.customization.CustomizationStore
 import io.github.mangi.eta.core.AppStrings
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -32,10 +35,17 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         super.onCreate()
         AppStrings.init(this)
         Prefs.initLocal(this)
+        // Runtime 服务绑定包名必须与当前 App 一致：fork 改包名后绑主 Eta 的 exported=false 服务会被系统拒绝。
+        io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire.runtimePackage = packageName
+        CustomizationStore.init(this)
+        // armor 独立 SharedPreferences 必须在主进程与 :runtime 子进程都初始化，否则设置写入会静默无效。
+        io.github.mangi.eta.agent.armor.ArmorConfig.init(this)
+        SplitPlanConfig.init(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return
         }
         container = AppContainer(this).also(AppContainer::initialize)
+        GitHubAccountManager.init(this)
         McpServerHostSettingsRepository.init(this)
         XposedServiceHelper.registerListener(this)
     }

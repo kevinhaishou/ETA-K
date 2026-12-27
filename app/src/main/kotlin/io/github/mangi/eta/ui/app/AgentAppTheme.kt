@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -78,6 +79,17 @@ fun AgentAppTheme(
         // 让 Compose 快照跟踪所有 53 个色值字段，避免以可变 Colors 引用做 remember key 导致切换遗漏。
         val baseColors = MiuixTheme.colorScheme
         val themedColors = applyPureBlackBackground(baseColors, appearance, isDark)
+        // 壁纸模式下把整组表面色改为半透明玻璃，让设置卡/输入框/弹层全部透出壁纸。
+        val wallpaperRevision by io.github.mangi.eta.customization.CustomizationStore.revision.collectAsState()
+        val wallpaperActive = remember(wallpaperRevision) {
+            io.github.mangi.eta.customization.CustomizationStore.hasWallpaper() &&
+                io.github.mangi.eta.customization.CustomizationStore.wallpaperEnabled()
+        }
+        val effectiveColors = if (wallpaperActive) {
+            applyTranslucentSurfaces(themedColors, isDark)
+        } else {
+            themedColors
+        }
         val baseDensity = LocalDensity.current
         val effectiveScale = if (applyDensityScale) {
             normalizeAppearanceDensityScale(appearance.densityScale)
@@ -95,9 +107,9 @@ fun AgentAppTheme(
             }
         }
 
-        MiuixTheme(colors = themedColors) {
+        MiuixTheme(colors = effectiveColors) {
             CompositionLocalProvider(
-                LocalContentColor provides themedColors.onBackground,
+                LocalContentColor provides effectiveColors.onBackground,
                 LocalAppearanceSettings provides appearance,
                 LocalResolvedDarkMode provides isDark,
                 LocalPlatformDensity provides baseDensity,
@@ -105,8 +117,10 @@ fun AgentAppTheme(
                 LocalSteppedAnimationClock provides rememberSteppedAnimationClock(),
             ) {
                 if (provideGlassHost) {
-                    val surfaceColor = themedColors.surface
-                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(surfaceColor) else null
+                    val surfaceColor = effectiveColors.surface
+                    val delegateBackdrop = if (captureSceneBackdrop)
+                        rememberGlassBackdrop(if (wallpaperActive) Color.Transparent else surfaceColor)
+                    else null
                     val sceneBackdrop = remember(delegateBackdrop) {
                         delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
                     }
@@ -130,7 +144,8 @@ fun AgentAppTheme(
                     }
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        containerColor = surfaceColor,
+                        // 壁纸模式下必须透明，否则纯黑 surface 会把整张壁纸盖死。
+                        containerColor = if (wallpaperActive) Color.Transparent else surfaceColor,
                         contentWindowInsets = WindowInsets(0),
                         popupHost = {
                             Box(
@@ -316,6 +331,24 @@ private fun applyPureBlackBackground(
     )
 } else {
     colors
+}
+
+/**
+ * 壁纸模式专用：把整组「表面色」压成半透明玻璃。
+ * 深色下用黑色玻璃，浅色下用白色玻璃；文字色维持原对比度。
+ * 这样设置页卡片、输入框、弹层无需逐点修改，自动透出壁纸。
+ */
+private fun applyTranslucentSurfaces(colors: Colors, isDark: Boolean): Colors {
+    val glass = if (isDark) Color.Black else Color.White
+    fun alphaFor(slotAlpha: Float): Float = (0.42f * slotAlpha).coerceIn(0.22f, 0.66f)
+    return colors.copy(
+        background = glass.copy(alpha = alphaFor(0.8f)),
+        surface = glass.copy(alpha = alphaFor(0.6f)),
+        surfaceVariant = glass.copy(alpha = alphaFor(0.55f)),
+        surfaceContainer = glass.copy(alpha = alphaFor(0.7f)),
+        surfaceContainerHigh = glass.copy(alpha = alphaFor(0.62f)),
+        surfaceContainerHighest = glass.copy(alpha = alphaFor(0.5f)),
+    )
 }
 
 private fun AppearancePaletteStyle.toMiuixPaletteStyle(): ThemePaletteStyle = when (this) {

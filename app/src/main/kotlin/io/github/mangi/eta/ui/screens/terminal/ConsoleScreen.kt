@@ -80,7 +80,7 @@ internal fun TerminalEntryScreen(
         consoleState.ptySupported == null -> Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface),
+                .background(io.github.mangi.eta.customization.pageBackgroundColor(MiuixTheme.colorScheme.surface)),
         )
         consoleMode && consoleState.ptySupported == true -> ConsoleScreen(
             store = consoleStore,
@@ -151,7 +151,7 @@ internal fun ConsoleScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
+            .background(io.github.mangi.eta.customization.pageBackgroundColor(MiuixTheme.colorScheme.surface))
             .horizontalCutoutPadding()
             .imePadding()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),

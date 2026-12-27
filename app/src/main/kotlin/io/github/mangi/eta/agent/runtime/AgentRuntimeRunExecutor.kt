@@ -8,6 +8,13 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
+import io.github.mangi.eta.agent.model.AgentAskToolCatalog
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.orchestrator.OrchestratorExecutorRunner
+import io.github.mangi.eta.agent.orchestrator.OrchestratorPlannerPolicy
+import io.github.mangi.eta.agent.planning.SplitPlanner
+import io.github.mangi.eta.agent.planning.SplitPlanConfig
+import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
 import io.github.mangi.eta.agent.mind.MindDeepResearchRunner
 import io.github.mangi.eta.agent.mind.MindPulseSandboxRegistry
 import io.github.mangi.eta.agent.mind.ProactiveActionGate
@@ -51,6 +58,7 @@ import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
+import io.github.mangi.eta.agent.tool.AgentAskToolExecutor
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -65,6 +73,7 @@ import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
+import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
@@ -80,6 +89,7 @@ import io.github.mangi.eta.agent.runtime.archive.recoveryProjection
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
+import io.github.mangi.eta.agent.tool.AgentToolApproval
 
 /**
  * 单次 Runtime run 的阻塞执行器。
@@ -170,6 +180,8 @@ internal class AgentRuntimeRunExecutor(
                 ?.let(ScheduledTaskRunContext::fromAdapterPayload)
             val conversationId = uiPayload?.conversationId
                 ?.takeIf { it.isNotBlank() }
+            // 只有聊天界面发起的 run 才有地方渲染审批卡与提问卡。
+            val fromChatUi = uiPayload != null
             memoryConversationId = conversationId
             val roleplayContext = conversationId?.let { id ->
                 runBlocking { RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
@@ -423,6 +435,13 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
+            val askToolExecutor = AgentAskToolExecutor { runController.isCancelled }
+            // 读取一次预算，避免重复解析 JSON 与旧值迁移；编排器与主循环共用同一份。
+            val roundBudget = Prefs.roundBudget()
+            // 双阶段编排：仅在聊天主链路按偏好开启；改写/压缩与定时任务链路保持单层执行。
+            val orchestratorActive = request.operation == AgentRuntimeWire.OP_CHAT &&
+                Prefs.orchestratorEnabled() &&
+                runCatching { subagentAllowed() }.getOrDefault(false)
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
                 subagentAllowed = subagentAllowed(),
@@ -432,7 +451,9 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = !isMindPulseRun && scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
-            )
+            ).also { tools ->
+                if (orchestratorActive) tools.put(AgentOrchestratorToolCatalog.handoffSchema())
+            }
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 when {
                     pulseGate != null -> pulseGate::filterTools
@@ -441,9 +462,11 @@ internal class AgentRuntimeRunExecutor(
                             for (index in 0 until sourceTools.length()) {
                                 val tool = sourceTools.getJSONObject(index)
                                 val name = tool.optJSONObject("function")?.optString("name").orEmpty()
-                                if (!AgentToolRequirements.requiresGuiControl(name)) {
-                                    filtered.put(tool)
-                                }
+                                if (name == AgentAskToolCatalog.NAME) continue
+                                if (!scheduledRunContext.capabilities.guiTools &&
+                                    AgentToolRequirements.requiresGuiControl(name)
+                                ) continue
+                                filtered.put(tool)
                             }
                         }
                     }
@@ -546,8 +569,32 @@ internal class AgentRuntimeRunExecutor(
                     )
                 },
             )
+            // 基础工具执行器：含本地定制的审批卡 + ask 工具分流（上游命名为 baseRunToolExecutor，
+            // 之后由 pulseGate 包装成 runToolExecutor）。
             val baseRunToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name in ImageGenToolCatalog.names) {
+                // 敏感工具先过审批卡：聊天场景挂起等用户点，定时任务等无界面场景直接判定。
+                val approval = if (scheduledRunContext != null || !fromChatUi) {
+                    AgentToolApproval.skipUnlessSessionAllowed(conversationId, call.name)
+                } else {
+                    AgentToolApproval.request(
+                        conversationId = conversationId,
+                        toolName = call.name,
+                        argsSummary = summarizeToolArgs(call),
+                        allowSession = true,
+                        isCancelled = { cancelled },
+                    )
+                }
+                if (approval is AgentToolApproval.Outcome.Denied) {
+                    AgentModelClient.ToolResult(
+                        JSONObject()
+                            .put("ok", false)
+                            .put("code", approval.code)
+                            .put("message", approval.message)
+                            .toString(),
+                    )
+                } else if (call.name == AgentAskToolCatalog.NAME) {
+                    askToolExecutor.execute(call)
+                } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()
@@ -608,7 +655,7 @@ internal class AgentRuntimeRunExecutor(
                     }
                 }
             }
-            val activePulseGate = pulseGate
+val activePulseGate = pulseGate
             val runToolExecutor = if (activePulseGate != null) {
                 AgentModelClient.ToolExecutor { call ->
                     activePulseGate.executeThroughGate(call, baseRunToolExecutor::execute)
@@ -616,6 +663,129 @@ internal class AgentRuntimeRunExecutor(
             } else {
                 baseRunToolExecutor
             }
+
+            // 执行层工具：在规划只读集之上放开全量写/终端能力，但剥掉会越权的嵌套与打断工具。
+            val executorRunTools = if (orchestratorActive) {
+                buildRunTools(
+                    mcpTools = mcpTools,
+                    subagentAllowed = false,
+                    includeHistoryTool = historyTool != null,
+                    includeCharacterMemoryTools = false,
+                    includeScheduledManageTool = supportsHistoryTool(request.operation),
+                    includeScheduledSelfRunTools = false,
+                    includeImageGenTool = imageGenEnabled,
+                ).also { tools -> tools.put(AgentOrchestratorToolCatalog.reportSchema()) }
+            } else {
+                null
+            }
+            val orchestratorRunner = if (orchestratorActive) {
+                OrchestratorExecutorRunner(
+                    conversationKey = browserKey,
+                    parentController = runController,
+                    executorConfigProvider = { request.config },
+                    capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
+                    baseToolExecutor = runToolExecutor,
+                    skillContext = skillContext,
+                    memoryContext = memoryContext,
+                    executorAdditionalTools = executorRunTools ?: JSONArray(),
+                    executionContext = effectiveTerminalContext,
+                    baseExtraSystemContext = extraSystemContext,
+                    deviceProfile = deviceProfile,
+                    maxCycles = roundBudget.effectiveOrchestratorMaxCycles,
+                    executorGuardConfig = roundBudget.toExecutorLoopGuardConfig(),
+                    onParentEvent = { orchestratorEvent ->
+                        timing.accept(orchestratorEvent)
+                        acceptEvent(
+                            session,
+                            orchestratorEvent,
+                            archivedEvents,
+                            entrySurfaceGuard,
+                            checkpointRecorder,
+                        )
+                    },
+                )
+            } else {
+                null
+            }
+            val effectiveToolExecutor = if (orchestratorRunner != null) {
+                AgentModelClient.ToolExecutor { call ->
+                    if (call.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
+                        orchestratorRunner.execute(call.round, call)
+                    } else {
+                        when (
+                            val decision = OrchestratorPlannerPolicy.validatePlannerToolCall(call) { resumeId ->
+                                SubagentSessionStore.peek(browserKey, resumeId)?.profileName == "explore"
+                            }
+                        ) {
+                            is OrchestratorPlannerPolicy.PlannerToolDecision.Allow ->
+                                runToolExecutor.execute(decision.effectiveCall)
+                            is OrchestratorPlannerPolicy.PlannerToolDecision.Reject ->
+                                AgentModelClient.ToolResult(
+                                    JSONObject()
+                                        .put("ok", false)
+                                        .put("code", decision.code)
+                                        .put("message", decision.message)
+                                        .toString(),
+                                )
+                        }
+                    }
+                }
+            } else {
+                runToolExecutor
+            }
+            val effectiveToolFilter: ((JSONArray) -> JSONArray)? = when {
+                orchestratorActive && scheduledToolFilter != null -> { source ->
+                    OrchestratorPlannerPolicy.filterPlannerTools(scheduledToolFilter(source))
+                }
+                orchestratorActive -> OrchestratorPlannerPolicy::filterPlannerTools
+                else -> scheduledToolFilter
+            }
+            val effectiveExtraSystemContext = listOfNotNull(
+                extraSystemContext.takeIf { it.isNotBlank() },
+                if (orchestratorActive) {
+                    OrchestratorPlannerPolicy.buildPlannerSystemGuidance(
+                        maxCycles = roundBudget.effectiveOrchestratorMaxCycles,
+                    )
+                } else {
+                    null
+                },
+            ).joinToString("\n\n")
+            val plannerPlan = if (
+                request.operation == AgentRuntimeWire.OP_CHAT &&
+                SplitPlanConfig.enabled() && request.prompt.isNotBlank()
+            ) {
+                runCatching {
+                    val plannerHistory = JSONArray().also { json ->
+                        request.history.takeLast(6).forEach { item ->
+                            json.put(JSONObject().put("role", item.role).put("content", item.content))
+                        }
+                    }
+                    SplitPlanner.plan(
+                        sessionKey = conversationId ?: request.effectiveModelSessionId,
+                        userRequest = request.prompt,
+                        history = plannerHistory,
+                        executorConfig = request.config,
+                        controller = runController,
+                        resolvePlanner = { providerId, modelId ->
+                            runBlocking {
+                                val plannerProvider = ProviderRepository.providerById(providerId)
+                                    ?.takeIf { it.isEnabled }
+                                val plannerModel = plannerProvider?.models
+                                    ?.firstOrNull { it.id == modelId && it.isEnabled }
+                                if (plannerProvider != null && plannerModel != null) {
+                                    RuntimeConfigRepository.buildRuntimeConfig(plannerProvider, plannerModel)
+                                } else null
+                            }
+                        },
+                        createProvider = ProviderClientFactory::getClient,
+                    )
+                }.onFailure { throwable ->
+                    AndroidAgentLogger.warnThrottled("split_planner_failed") {
+                        "Split planner skipped: type=${throwable.safeLogType()}"
+                    }
+                }.getOrNull()
+            } else null
+
             val effectivePrompt = expandComposerDirectivesPrompt(
                 request = request,
                 directives = trustedDirectives,
@@ -627,8 +797,10 @@ internal class AgentRuntimeRunExecutor(
                 mcpSnapshot = mcpSnapshot,
                 isRoleplay = roleplayContext != null,
             )
+
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
+                plannerPlan = plannerPlan,
                 sessionId = request.effectiveModelSessionId,
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
@@ -650,10 +822,9 @@ internal class AgentRuntimeRunExecutor(
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 prompt = effectivePrompt,
                 assistantScreenContext = request.assistantScreenContext,
-                extraSystemContext = extraSystemContext,
+                extraSystemContext = effectiveExtraSystemContext,
                 deviceProfile = deviceProfile,
-                toolFilter = scheduledToolFilter,
-                maxRounds = if (isMindPulseRun) MindDeepResearchRunner.MAX_RESEARCH_ROUNDS else null,
+                toolFilter = effectiveToolFilter,
                 repeatToolBreakerEnabled = isMindPulseRun,
                 subagentsDigestProvider = {
                     SubagentSessionStore.formatCompactionDigest(appContext, browserKey)
@@ -661,7 +832,7 @@ internal class AgentRuntimeRunExecutor(
                 onForkHistoryProviderReady = { provider ->
                     forkHistoryProviderRef.set(provider)
                 },
-                toolExecutor = runToolExecutor,
+                toolExecutor = effectiveToolExecutor,
                 images = request.images,
                 history = request.history,
                 runController = runController,
@@ -669,6 +840,10 @@ internal class AgentRuntimeRunExecutor(
                 memoryContext = memoryContext,
                 additionalTools = runTools,
                 executionContext = executor.terminalExecutionContext,
+                // 主对话轮数上限：0 表示不限（上游默认行为）。
+                maxRounds = if (isMindPulseRun) MindDeepResearchRunner.MAX_RESEARCH_ROUNDS
+                    else roundBudget.effectiveNormalHardStop,
+                loopGuardConfig = roundBudget.toNormalLoopGuardConfig(),
             ) { event ->
                 timing.accept(event)
                 acceptEvent(
@@ -748,6 +923,8 @@ internal class AgentRuntimeRunExecutor(
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }
             runCatching { browserBinding?.close() }
+            // run 收尾时释放该会话的工具放行记录，避免跨轮次无限累积。
+            runCatching { AgentToolApproval.clearSession(memoryConversationId) }
             disposableBrowserKey?.let { key ->
                 runCatching { BrowserSessionRegistry.requestRemove(key) }
             }
@@ -1189,4 +1366,29 @@ internal class AgentRuntimeRunExecutor(
             }
         }
     }
+}
+
+/** 当前 run 是否有可交互的聊天界面：只有来自聊天 handoff 的请求才弹审批卡，其余静默判定。 */
+
+/** 审批卡上展示的工具参数摘要：只取最常见的几个键，长值截断。 */
+private fun summarizeToolArgs(call: AgentModelClient.ToolCall): String? {
+    val json = runCatching { JSONObject(call.argumentsJson) }.getOrNull() ?: return call.argumentsJson.take(300)
+    if (json.length() == 0) return null
+    val priority = listOf("command", "path", "content", "package_name", "target", "url", "query", "title")
+    val parts = mutableListOf<String>()
+    for (key in priority) {
+        if (!json.has(key)) continue
+        val value = json.optString(key).replace("\n", " ")
+        parts += "$key=${if (value.length > 80) value.take(80) + "…" else value}"
+    }
+    if (parts.isEmpty()) {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = json.optString(key).replace("\n", " ")
+            parts += "$key=${if (value.length > 60) value.take(60) + "…" else value}"
+            if (parts.size >= 3) break
+        }
+    }
+    return parts.joinToString("\n").ifBlank { null }
 }

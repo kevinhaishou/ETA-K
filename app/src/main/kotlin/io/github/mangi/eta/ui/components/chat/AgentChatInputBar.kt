@@ -84,6 +84,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -164,6 +165,8 @@ internal fun AgentChatInputBar(
     isEditingMessage: Boolean,
     editHasLaterTurns: Boolean,
     preserveFollowingMessages: Boolean,
+    quotedMessage: ChatQuote? = null,
+    onClearQuote: () -> Unit = {},
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -240,6 +243,8 @@ internal fun AgentChatInputBar(
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
     var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
+    // 回车发送偏好：关闭时回车换行，只有点发送按钮才提交；默认关闭避免误发长文本。
+    val enterToSend = remember { Prefs.isEnabled(Prefs.Keys.AGENT_ENTER_TO_SEND) }
     val canSend = textFieldState.text.isNotBlank() ||
         pendingImages.isNotEmpty() ||
         pendingFileReferences.isNotEmpty()
@@ -362,7 +367,12 @@ internal fun AgentChatInputBar(
         }
 
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-        val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
+        val wallpaperActive = io.github.mangi.eta.customization.LocalChatBackgroundActive.current
+        val inputBg = if (wallpaperActive) {
+            // 壁纸模式下玻璃 backdrop 采不到壁纸，用深色半透明近似磨砂玻璃：
+            // 黑色调对任何壁纸都协调，且足够不透明以遮住滚到输入框后方的消息文字。
+            Color.Black.copy(alpha = if (isDark) 0.55f else 0.35f)
+        } else if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
             Color(0xFFF5F6F8)
         } else {
             MiuixTheme.colorScheme.surfaceContainer
@@ -372,7 +382,7 @@ internal fun AgentChatInputBar(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
                 isHoldingSpeech -> MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
-                else -> defaultInputBorderColor
+                else -> defaultInputBorderColor.copy(alpha = if (wallpaperActive) 0.28f else defaultInputBorderColor.alpha)
             },
             animationSpec = tween(durationMillis = 180),
             label = "input_container_border",
@@ -394,38 +404,75 @@ internal fun AgentChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassPanel(
-                        backdrop = glassBackdrop,
-                        shape = inputShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
-                        shadow = GlassShadows.Regular,
-                        shading = false,
-                        fallback = Modifier
-                            .squircleSurface(
-                                color = inputBg,
-                                cornerRadius = 24.dp,
-                            )
-                            .squircleBorder(
-                                width = inputBorderWidth,
-                                color = inputBorderColor,
-                                cornerRadius = 24.dp,
-                            ),
-                    )
                     .then(
-                        if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
-                            Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
+                        if (wallpaperActive) {
+                            // 壁纸模式下毛玻璃 backdrop 采样会错位（流式追加 token 时文字下方出现
+                            // 蓝色渐变色块），改用纯色半透明表面，仍透出壁纸但无模糊。
+                            Modifier
+                                .squircleSurface(
+                                    color = inputBg,
+                                    cornerRadius = 24.dp,
+                                )
+                                .squircleBorder(
+                                    width = inputBorderWidth,
+                                    color = inputBorderColor,
+                                    cornerRadius = 24.dp,
+                                )
                         } else {
                             Modifier
+                                .glassPanel(
+                                    backdrop = glassBackdrop,
+                                    shape = inputShape,
+                                    style = GlassDefaults.style(isDark),
+                                    material = GlassMaterials.puredThinGlass(isDark),
+                                    stroke = GlassEdgeStrokes.forTheme(
+                                        isDark = isDark,
+                                        light = GlassEdgeStrokes.SmallLight,
+                                        dark = GlassEdgeStrokes.SmallDark,
+                                    ),
+                                    shadow = GlassShadows.Regular,
+                                    shading = false,
+                                    fallback = Modifier
+                                        .squircleSurface(
+                                            color = inputBg,
+                                            cornerRadius = 24.dp,
+                                        )
+                                        .squircleBorder(
+                                            width = inputBorderWidth,
+                                            color = inputBorderColor,
+                                            cornerRadius = 24.dp,
+                                        ),
+                                )
+                                .then(
+                                    if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
+                                        Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                         },
                     )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
+                if (quotedMessage != null) {
+                    ChatQuoteComposerStrip(
+                        quote = quotedMessage,
+                        onClear = onClearQuote,
+                        modifier = Modifier.padding(start = 4.dp, end = 2.dp, bottom = 2.dp),
+                    )
+                }
+                // 插件胶囊：只在有插件声明了 composer_actions 且挂载面打开时出现。
+                val pluginSurfaces = LocalPluginSurfaces.current
+                if (pluginSurfaces.composerActions.isNotEmpty()) {
+                    PluginComposerChips(
+                        actions = pluginSurfaces.composerActions,
+                        enabled = !isCompacting,
+                        onRun = { item ->
+                            pluginSurfaces.runComposerAction(item, textFieldState.text.toString())
+                        },
+                        modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 2.dp),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -438,12 +485,15 @@ internal fun AgentChatInputBar(
                         lineHeight = 22.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
+                    // 壁纸模式输入框是深色玻璃底，文字与占位都用白色系，避免深底深字看不清。
+                    val inputInk = if (wallpaperActive) Color.White else MiuixTheme.colorScheme.onSurface
                     val character = LocalRoleplayChat.current
                     if (textFieldState.text.isBlank()) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
                                 isHoldingSpeech && holdCancelling -> StatusError
                                 isHoldingSpeech -> MiuixTheme.colorScheme.primary
+                                wallpaperActive -> Color.White.copy(alpha = 0.68f)
                                 else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                             },
                             animationSpec = tween(durationMillis = 150),
@@ -501,8 +551,26 @@ internal fun AgentChatInputBar(
                         outputTransformation = composerOutputTransformation,
                         scrollState = textScrollState,
                         onTextLayout = { getResult -> textLayoutResult = getResult() },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                        ),
+                        onKeyboardAction = if (enterToSend) {
+                            {
+                                if (canSend) {
+                                    dictation.cancel()
+                                    val submittedText = textFieldState.text.toString()
+                                    textFieldState.clearText()
+                                    if (isStreaming) {
+                                        onInterruptAndSubmit(submittedText)
+                                    } else {
+                                        onSubmit(submittedText)
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        textStyle = inputTextStyle.copy(color = inputInk),
                         cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                         lineLimits = TextFieldLineLimits.MultiLine(
                             minHeightInLines = 1,

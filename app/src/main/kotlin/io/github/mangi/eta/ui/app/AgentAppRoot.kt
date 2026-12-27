@@ -1,20 +1,21 @@
 package io.github.mangi.eta.ui.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -39,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -61,22 +65,47 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
+import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.terminal.shellQuote
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
 import io.github.mangi.eta.core.AndroidAgentLogger
-import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.Project
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import io.github.mangi.eta.ui.screens.onboarding.OnboardingScreen
-import io.github.mangi.eta.ui.screens.onboarding.launchOnboardingLinuxInstall
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.AppIconSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
+import io.github.mangi.eta.ui.screens.settings.SelfHelpDoctorScreen
+import io.github.mangi.eta.ui.screens.tools.AppInspectSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.CustomSystemPromptScreen
+import io.github.mangi.eta.ui.screens.settings.GitHubAccountScreen
+import io.github.mangi.eta.ui.screens.settings.NotificationAutomationScreen
+import io.github.mangi.eta.ui.screens.settings.SplitPlanningScreen
+import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
+import io.github.mangi.eta.agent.plugin.model.PluginSurface
+import io.github.mangi.eta.agent.plugin.runtime.PluginActionCatalog
+import io.github.mangi.eta.agent.plugin.runtime.PluginManager
+import io.github.mangi.eta.ui.components.chat.LocalPluginSurfaces
+import io.github.mangi.eta.ui.components.chat.PluginSurfacesState
+import io.github.mangi.eta.ui.app.SkillMarketStore
+import io.github.mangi.eta.ui.screens.skills.SkillMarketScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.components.ChatBackgroundScaffold
+import io.github.mangi.eta.ui.components.WallpaperPage
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.data.update.AppLatestRelease
+import io.github.mangi.eta.data.update.AppUpdateChecker
+import io.github.mangi.eta.data.update.AppUpdateLaunchPolicy
+import io.github.mangi.eta.data.update.AppUpdateLaunchStore
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.pane.rememberConversationPaneState
@@ -94,6 +123,7 @@ import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
+import io.github.mangi.eta.ui.model.LOCAL_NETWORK_PERMISSION_ITEM_ID
 import io.github.mangi.eta.ui.model.PermissionHealthAction
 import io.github.mangi.eta.ui.model.PermissionStatusUi
 import io.github.mangi.eta.ui.model.roleplayChatUi
@@ -178,7 +208,6 @@ import io.github.mangi.eta.ui.state.buildToolsState
  */
 @Composable
 fun AgentAppRoot(
-    initialShowOnboarding: Boolean = false,
     assistantConversationKey: String? = null,
     requestedConversationId: String? = null,
     onRequestedConversationOpened: () -> Unit = {},
@@ -285,7 +314,6 @@ fun AgentAppRoot(
         }
     }
     var navigationResetKey by rememberSaveable { mutableIntStateOf(0) }
-    var showOnboarding by rememberSaveable { mutableStateOf(initialShowOnboarding) }
     val appViewModel = viewModel<AgentAppViewModel>(factory = AgentAppViewModel.Factory)
     val agentState = appViewModel.state
     val skills = appViewModel.skills
@@ -294,6 +322,11 @@ fun AgentAppRoot(
     val configuration = LocalConfiguration.current
     val toolsState = remember(configuration) { buildToolsState(context) }
     val characterStore = viewModel<CharacterLibraryViewModel>().store
+    // 技能市场：内置目录 + 协程作用域，页面进出不重建已加载的目录。
+    val uiScopeForMarket = rememberCoroutineScope()
+    val skillMarketStore = remember(context) {
+        SkillMarketStore(context.applicationContext, uiScopeForMarket)
+    }
     val communityCatalogStore = viewModel<CommunityCatalogViewModel>().store
     val requestExecutionNotifications = rememberExecutionNotificationRequest()
     val requestLocalNetworkPermission = rememberLocalNetworkPermissionRequest(permissionHealth::refreshPermissionHealth)
@@ -326,17 +359,6 @@ fun AgentAppRoot(
             runtimePermissionAttempt = permissions.toList() to hadRationaleBefore
             runtimePermissionLauncher.launch(permissions)
         }
-    }
-    val dispatchPermissionAction: (String, Boolean, () -> Unit) -> Unit = { permissionId, preferRuntimePrompt, onRoot ->
-        handlePermissionItemAction(
-            itemId = permissionId,
-            context = context,
-            preferRuntimeNotificationPrompt = preferRuntimePrompt,
-            onRequestLocalNetwork = requestLocalNetworkPermission,
-            onRequestRuntimePermissions = requestOrOpenRuntimePermissions,
-            onRefreshPermissions = permissionHealth::refreshPermissionHealth,
-            onRequestRoot = onRoot,
-        )
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -435,7 +457,6 @@ fun AgentAppRoot(
 
     LaunchedEffect(assistantConversationKey) {
         val conversationKey = assistantConversationKey ?: return@LaunchedEffect
-        showOnboarding = false
         val opened = agentState.openAssistantConversation(conversationKey)
         if (opened) {
             closeConversationPane(animate = false)
@@ -448,7 +469,6 @@ fun AgentAppRoot(
 
     LaunchedEffect(sharedContent) {
         val request = sharedContent ?: return@LaunchedEffect
-        showOnboarding = false
         focusManager.clearFocus()
         closeConversationPane(animate = false)
         settingsDetailStack.clear()
@@ -464,6 +484,10 @@ fun AgentAppRoot(
         suppressNavTransition = false
         if (route == AppRoute.Settings && AppRoute.Settings !in backStack) {
             settingsDetailStack.clear()
+        }
+        // 离开 Home 路由时必须收起侧栏抽屉，否则设置页会残留侧栏容器。
+        if (route != AppRoute.Home) {
+            closeConversationPane(animate = false)
         }
         navigator.push(route)
     }
@@ -819,8 +843,146 @@ fun AgentAppRoot(
                     when (action) {
                         PermissionHealthAction.NavigateBack -> onPop()
                         is PermissionHealthAction.OpenItemAction -> {
-                            dispatchPermissionAction(action.itemId, false) {
-                                onPush(AppRoute.SystemEnhance)
+                            when (action.itemId) {
+                                LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
+                                "all_files" -> {
+                                    val opened = startActivityIfAvailable(
+                                        context,
+                                        Intent(
+                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            Uri.parse("package:${context.packageName}"),
+                                        ),
+                                    )
+                                    if (!opened && !startActivityIfAvailable(
+                                            context,
+                                            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                        )
+                                    ) {
+                                        openAppDetailsSettings(context)
+                                    }
+                                }
+                                "exact_alarm" -> {
+                                    if (!startActivityIfAvailable(
+                                            context,
+                                            Intent(
+                                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                Uri.parse("package:${context.packageName}"),
+                                            ),
+                                        )
+                                    ) {
+                                        openAppDetailsSettings(context)
+                                    }
+                                }
+                                "microphone" -> {
+                                    val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                        PackageManager.PERMISSION_GRANTED
+                                    requestOrOpenRuntimePermissions(
+                                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                                        granted,
+                                    )
+                                }
+                                "calendar" -> {
+                                    val granted = io.github.mangi.eta.agent.device.CalendarPermissions.granted(context, true)
+                                    requestOrOpenRuntimePermissions(
+                                        io.github.mangi.eta.agent.device.CalendarPermissions.requested,
+                                        granted,
+                                    )
+                                }
+                                "notification_policy" -> context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                "accessibility" -> {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }
+                                }
+                                "overlay" -> {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                    }
+                                }
+                                "background" -> {
+                                    if (RootAccess.isGranted && Build.MANUFACTURER.lowercase() in setOf("oppo", "realme", "oneplus")) {
+                                        uiScope.launch(Dispatchers.IO) {
+                                            val title = shellQuote(resources.getString(R.string.app_name))
+                                            val pkgName = shellQuote(context.packageName)
+                                            BoundedRootCommandExecutor(AndroidAgentLogger).use {
+                                                it.execute(
+                                                    "am start --user current -n " +
+                                                        "com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerControlActivity " +
+                                                        "--es title $title --es pkgName $pkgName --es drainType APP",
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                        }
+                                    }
+                                }
+                                "app_list" -> {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                    }
+                                }
+                                "location" -> {
+                                    when (DeviceLocationProvider.accessState(context)) {
+                                        DeviceLocationProvider.AccessState.DENIED -> {
+                                            requestOrOpenRuntimePermissions(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                ),
+                                                false,
+                                            )
+                                        }
+                                        DeviceLocationProvider.AccessState.FOREGROUND_ONLY -> {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        Uri.parse("package:${context.packageName}")
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        DeviceLocationProvider.AccessState.DISABLED -> {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                                )
+                                            }
+                                        }
+                                        DeviceLocationProvider.AccessState.AVAILABLE -> {
+                                            permissionHealth.refreshPermissionHealth()
+                                        }
+                                    }
+                                }
+                                "notification_history" -> {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                    }
+                                }
+                                "usage_access" -> {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                    }
+                                }
+                                "notifications" -> {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                    )
+                                }
+                                "root" -> onPush(AppRoute.SystemEnhance)
                             }
                         }
                     }
@@ -858,6 +1020,82 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.AppearanceSettings>(swipeDismiss, showTopBarBackButton) {
             AppearanceSettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.AppIconSettings>(swipeDismiss, showTopBarBackButton) {
+            AppIconSettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.TokenUsage>(swipeDismiss, showTopBarBackButton) {
+            TokenUsageScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.AppInspectSettings>(swipeDismiss, showTopBarBackButton) {
+            AppInspectSettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.SelfHelpDoctor>(swipeDismiss, showTopBarBackButton) {
+            SelfHelpDoctorScreen(
+                onStartDoctorDiagnosis = { prompt ->
+                    onPop()
+                    requestExecutionNotifications()
+                    agentState.sendCurrentMessage(prompt)
+                },
+                onBack = onPop,
+            )
+        }
+        secondaryEntry<AppRoute.CustomSystemPrompt>(swipeDismiss, showTopBarBackButton) {
+            CustomSystemPromptScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.SkillMarket>(swipeDismiss, showTopBarBackButton) {
+            SkillMarketScreen(store = skillMarketStore, onBack = onPop)
+        }
+        secondaryEntry<AppRoute.GitHubAccount>(swipeDismiss, showTopBarBackButton) {
+            GitHubAccountScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.SplitPlanning>(swipeDismiss, showTopBarBackButton) {
+            SplitPlanningScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.AgentPlugins>(swipeDismiss, showTopBarBackButton) {
+            val pluginsStore = appViewModel.plugins
+            // 进入插件页时重扫一次磁盘，兼顾原版手动「点击重扫」的能力。
+            LaunchedEffect(Unit) { pluginsStore.refresh() }
+            AgentPluginsScreen(
+                state = pluginsStore.uiState,
+                onBack = onPop,
+                onSearchQueryChange = { pluginsStore.updateSearchQuery(it) },
+                onInstallBuiltinConnector = { pluginsStore.installBuiltinConnector(it) },
+                onCreateCustomConnector = { name, loginUrl, desc, desktopMode, onCreated ->
+                    pluginsStore.createCustomWebConnector(name, loginUrl, desc, desktopMode) { createdId ->
+                        onCreated(createdId)
+                    }
+                },
+                onImportArchive = { pluginsStore.importArchive(it) },
+                onConfirmPending = { pluginsStore.confirmPendingInstall(it) },
+                onDismissPending = { pluginsStore.dismissPendingInstall(it) },
+                onTogglePlugin = { id, enabled -> pluginsStore.togglePlugin(id, enabled) },
+                onOpenDetail = { pluginId -> onPush(AppRoute.PluginDetail(pluginId)) },
+                onAskAiBuildPlugin = {
+                    onPop()
+                    agentState.createConversation()
+                    agentState.applyPluginDraft("请使用 plugin-builder 技能帮我制作一个 Eta 插件：")
+                },
+                onDismissNotice = { pluginsStore.dismissNotice() },
+            )
+        }
+        secondaryEntry<AppRoute.PluginDetail>(swipeDismiss, showTopBarBackButton) { route ->
+            PluginDetailScreen(
+                pluginId = route.pluginId,
+                onBack = onPop,
+                onOpenPanel = { panelId -> onPush(AppRoute.PluginPanel(route.pluginId, panelId)) },
+            )
+        }
+
+        secondaryEntry<AppRoute.PluginPanel>(swipeDismiss, showTopBarBackButton) { route ->
+            PluginPanelScreen(
+                pluginId = route.pluginId,
+                panelId = route.panelId,
+                onBack = onPop,
+            )
+        }
+        secondaryEntry<AppRoute.NotificationAutomation>(swipeDismiss, showTopBarBackButton) {
+            NotificationAutomationScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.DataBackup>(swipeDismiss, showTopBarBackButton) {
             DataBackupScreen(
@@ -1045,6 +1283,7 @@ fun AgentAppRoot(
             }
         }
         key(navigationResetKey) {
+            ChatBackgroundScaffold {
             val activeSwipeDismiss = LocalAppearanceSettings.current.swipeDismissEnabled
                 .let { enabled -> swipeBackDirection.takeIf { enabled } }
             val systemCornerRadius = rememberNavSystemCornerRadius()
@@ -1054,6 +1293,7 @@ fun AgentAppRoot(
             } else {
                 NavDisplayEffects(
                     cornerClipRadius = systemCornerRadius,
+                    // 每页自绘壁纸，backdrop 保持不透明即可彻底盖住旧 entry。
                     backdropColor = MiuixTheme.colorScheme.surface,
                 )
             }
@@ -1091,6 +1331,8 @@ fun AgentAppRoot(
                             is AgentHomeAction.RemoveFileReference ->
                                 agentState.removePendingFileReference(action.id)
                             is AgentHomeAction.EditMessage -> agentState.beginMessageEdit(action.id)
+                            is AgentHomeAction.QuoteMessage -> agentState.beginMessageQuote(action.id)
+                            AgentHomeAction.ClearQuote -> agentState.clearMessageQuote()
                             AgentHomeAction.CancelMessageEdit -> agentState.cancelMessageEdit()
                             is AgentHomeAction.DeleteMessage -> {
                                 agentState.messageRevisionImpact(action.id)?.let { impact ->
@@ -1105,6 +1347,15 @@ fun AgentAppRoot(
                                     agentState.regenerateMessage(action.id)
                                 } else if (impact != null) {
                                     messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
+                                }
+                            }
+                            is AgentHomeAction.ResendMessage -> {
+                                val impact = agentState.messageRevisionImpact(action.id)
+                                if (impact?.laterTurnCount == 0) {
+                                    agentState.regenerateMessage(action.id)
+                                } else if (impact != null) {
+                                    messageRegenerateTarget =
+                                        MessageMutationTarget(action.id, impact.laterTurnCount, isResend = true)
                                 }
                             }
                             is AgentHomeAction.BranchConversation ->
@@ -1127,6 +1378,48 @@ fun AgentAppRoot(
                                     agentState.homeState.messages.isEmpty() &&
                                     !agentState.homeState.hasEarlierMessages
                                 // 平板常驻侧栏与聊天舞台并排同时可交互，不能复用窄屏模态抽屉状态抑制聊天区输入法避让。
+                                // 插件挂载面接线：动作列表直接订阅 PluginManager.plugins，
+                                // 插件启停、卸载、挂载面开关变化都会自动刷新，无需手工维护计数。
+                                val pluginScope = rememberCoroutineScope()
+                                val pluginRecords by remember { PluginManager.get(context).plugins }
+                                    .collectAsStateWithLifecycle()
+                                val pluginSurfaces = remember(pluginRecords) {
+                                    val ctx = context
+                                    val runner = { block: suspend () -> Unit ->
+                                        pluginScope.launch {
+                                            withContext(Dispatchers.IO) { block() }
+                                        }
+                                    }
+                                    PluginSurfacesState(
+                                        composerActions = PluginActionCatalog.project(
+                                            pluginRecords,
+                                            PluginSurface.COMPOSER_ACTIONS,
+                                        ),
+                                        messageActions = PluginActionCatalog.project(
+                                            pluginRecords,
+                                            PluginSurface.MESSAGE_ACTIONS,
+                                        ),
+                                        runComposerAction = { item, draft ->
+                                            runner {
+                                                val outcome = PluginActionCatalog.runComposerAction(ctx, item, draft)
+                                                withContext(Dispatchers.Main) {
+                                                    outcome.onSuccess { handlePluginOutcome(it, agentState) { route -> pushRoute(route) } }
+                                                        .onFailure { agentState.notifyPluginAction(it.message ?: "插件动作失败") }
+                                                }
+                                            }
+                                        },
+                                        runMessageAction = { item, id, role, content ->
+                                            runner {
+                                                val outcome = PluginActionCatalog.runMessageAction(ctx, item, id, role, content)
+                                                withContext(Dispatchers.Main) {
+                                                    outcome.onSuccess { handlePluginOutcome(it, agentState) { route -> pushRoute(route) } }
+                                                        .onFailure { agentState.notifyPluginAction(it.message ?: "插件动作失败") }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                CompositionLocalProvider(LocalPluginSurfaces provides pluginSurfaces) {
                                 AgentHomeScreen(
                                     state = agentState.homeState,
                                     modelPickerState = agentState.modelPickerState,
@@ -1134,6 +1427,7 @@ fun AgentAppRoot(
                                     conversationKey = agentState.conversationPaneState.selectedConversationId,
                                     topInset = shellPadding.calculateTopPadding(),
                                     onAction = handleChatAction,
+                                    quotedMessage = agentState.quotedMessage,
                                     isLoadingConversation = agentState.isLoadingConversation,
                                     conversationLoadFailed = agentState.conversationLoadFailed,
                                     historyLoadState = agentState.historyLoadState,
@@ -1165,6 +1459,7 @@ fun AgentAppRoot(
                                         stringResource(R.string.project_hub_input_placeholder, activeProject.name)
                                     } else null,
                                 )
+                                }
                             }
                         }
                     }
@@ -1190,6 +1485,7 @@ fun AgentAppRoot(
                         WorkspaceScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.Settings>(swipeDismiss = settingsEntrySwipeDismiss) {
+                      WallpaperPage {
                         // 待设置页退栈转场彻底卸载后再清空右栏栈，避免滑出动画期间闪回占位态。
                         DisposableEffect(Unit) {
                             onDispose {
@@ -1220,7 +1516,7 @@ fun AgentAppRoot(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(MiuixTheme.colorScheme.surface),
+                                        .background(io.github.mangi.eta.customization.pageBackgroundColor(MiuixTheme.colorScheme.surface)),
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -1237,11 +1533,6 @@ fun AgentAppRoot(
                                                 selectedRoute = activeDetailRoute,
                                                 onNavigate = navigateFromSettings,
                                                 onBack = ::popRoute,
-                                                onRunOnboarding = {
-                                                    settingsDetailStack.clear()
-                                                    navigator.popToHome()
-                                                    showOnboarding = true
-                                                },
                                             )
                                         }
                                     }
@@ -1341,13 +1632,9 @@ fun AgentAppRoot(
                                 context = context,
                                 onNavigate = navigateFromSettings,
                                 onBack = ::popRoute,
-                                onRunOnboarding = {
-                                    settingsDetailStack.clear()
-                                    navigator.popToHome()
-                                    showOnboarding = true
-                                },
                             )
                         }
+                      }
                     }
                     registerSecondaryEntries(
                         swipeDismiss = activeSwipeDismiss,
@@ -1360,42 +1647,7 @@ fun AgentAppRoot(
                         },
                     )
             }
-        }
-        AnimatedVisibility(
-            visible = showOnboarding,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(240)),
-        ) {
-            OnboardingScreen(
-                permissionItems = permissionHealth.permissionHealthState.items,
-                onRefreshPermissions = permissionHealth::refreshPermissionHealth,
-                onRequestPermission = { permissionId ->
-                    dispatchPermissionAction(permissionId, true) { RootAccess.request(context) }
-                },
-                onOpenAppSettings = { openAppDetailsSettings(context) },
-                onComplete = { installDistribution ->
-                    uiScope.launch {
-                        SettingsDataStore.setOnboardingCompleted(true)
-                    }
-                    if (installDistribution != null) {
-                        launchOnboardingLinuxInstall(context, installDistribution)
-                        val distName = resources.getString(
-                            when (installDistribution) {
-                                io.github.mangi.eta.agent.terminal.LinuxDistribution.ALPINE ->
-                                    R.string.linux_distribution_alpine
-                                io.github.mangi.eta.agent.terminal.LinuxDistribution.DEBIAN ->
-                                    R.string.linux_distribution_debian
-                            },
-                        )
-                        Toast.makeText(
-                            context,
-                            resources.getString(R.string.onboarding_toast_linux_started, distName),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    showOnboarding = false
-                },
-            )
+            }
         }
     }
 
@@ -1421,6 +1673,92 @@ fun AgentAppRoot(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+
+    // 启动自动检查更新：12 小时冷却 + 每版本只自动弹一次，「忽略此版本」后该版本不再打扰。
+    val appVersionName = BuildConfig.VERSION_NAME
+    var launchUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
+    var retainedLaunchUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
+    launchUpdate?.let { retainedLaunchUpdate = it }
+    LaunchedEffect(Unit) {
+        val store = AppUpdateLaunchStore
+        val state = store.read(context)
+        if (AppUpdateLaunchPolicy.decide(state, System.currentTimeMillis()) !=
+            AppUpdateLaunchPolicy.Verdict.CHECK_AND_PROMPT
+        ) {
+            return@LaunchedEffect
+        }
+        val release = runCatching {
+            withContext(Dispatchers.IO) { AppUpdateChecker.fetchLatest() }
+        }.getOrNull()
+        val now = System.currentTimeMillis()
+        // 查不到也要记时间，否则离线时会每次启动都重试打网络。
+        if (release == null || !AppUpdateChecker.isNewer(release.version, appVersionName)) {
+            store.write(context, AppUpdateLaunchPolicy.stateAfterCheck(state, now))
+            return@LaunchedEffect
+        }
+        if (!AppUpdateLaunchPolicy.shouldPrompt(state, release.version)) {
+            store.write(context, AppUpdateLaunchPolicy.stateAfterCheck(state, now))
+            return@LaunchedEffect
+        }
+        store.write(context, AppUpdateLaunchPolicy.stateAfterPrompt(state, release.version, now))
+        launchUpdate = release
+    }
+    val activeLaunchUpdate = launchUpdate ?: retainedLaunchUpdate
+    GlassDialog(
+        show = launchUpdate != null,
+        backdrop = sceneBackdrop,
+        title = stringResource(R.string.ui_update_available_title),
+        summary = activeLaunchUpdate?.let { update ->
+            stringResource(R.string.ui_update_available_message, update.version, appVersionName)
+        },
+        onDismissRequest = { launchUpdate = null },
+        onDismissFinished = { if (launchUpdate == null) retainedLaunchUpdate = null },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DialogActions(
+                confirmText = stringResource(R.string.ui_update_go_download),
+                confirmEnabled = activeLaunchUpdate != null,
+                onCancel = { launchUpdate = null },
+                onConfirm = {
+                    val target = activeLaunchUpdate
+                    launchUpdate = null
+                    if (target != null) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
+                },
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            GlassDialogButton(
+                onClick = {
+                    context.let { ctx ->
+                        AppUpdateLaunchStore.write(
+                            ctx,
+                            AppUpdateLaunchPolicy.stateAfterIgnore(
+                                AppUpdateLaunchStore.read(ctx),
+                                activeLaunchUpdate?.version.orEmpty(),
+                                System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    launchUpdate = null
+                },
+                role = GlassDialogButtonRole.Normal,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.ui_update_ignore_version),
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 
@@ -1587,9 +1925,16 @@ fun AgentAppRoot(
 
     var retainedRegenerate by remember { mutableStateOf<MessageMutationTarget?>(null) }
     messageRegenerateTarget?.let { retainedRegenerate = it }
+    val regenerateIsResend = retainedRegenerate?.isResend == true
     val regenerateSummary = retainedRegenerate?.let { target ->
         if (target.laterTurnCount == 0) {
             stringResource(R.string.conversation_regenerate_current_turn)
+        } else if (target.isResend) {
+            pluralStringResource(
+                R.plurals.conversation_resend_later_turns,
+                target.laterTurnCount,
+                target.laterTurnCount,
+            )
         } else {
             pluralStringResource(
                 R.plurals.conversation_regenerate_later_turns,
@@ -1601,13 +1946,15 @@ fun AgentAppRoot(
     GlassDialog(
         show = messageRegenerateTarget != null,
         backdrop = sceneBackdrop,
-        title = stringResource(R.string.conversation_regenerate_title),
+        title = stringResource(
+            if (regenerateIsResend) R.string.conversation_resend_title else R.string.conversation_regenerate_title,
+        ),
         summary = regenerateSummary,
         onDismissRequest = { messageRegenerateTarget = null },
         onDismissFinished = { if (messageRegenerateTarget == null) retainedRegenerate = null },
     ) {
         DialogActions(
-            confirmText = stringResource(R.string.action_regenerate),
+            confirmText = stringResource(if (regenerateIsResend) R.string.action_resend else R.string.action_regenerate),
             destructive = true,
             onCancel = { messageRegenerateTarget = null },
             onConfirm = {
@@ -1754,6 +2101,46 @@ private val CorePermissionAttentionIds = setOf(
     "notifications",
 )
 
+/**
+ * 插件挂载面动作的结算。
+ *
+ * 三种结果互不排斥：先落草稿（用户能看到要发什么），再开面板（面板要求进入独立页），
+ * 最后用 Toast 兜底提示。没有 prefill 也没有面板时必须有 Toast，否则点击像没反应。
+ */
+private fun handlePluginOutcome(
+    outcome: PluginActionCatalog.Outcome,
+    agentState: AgentAppState,
+    pushRoute: (AppRoute) -> Unit,
+) {
+    val prefill = outcome.prefill
+    if (!prefill.isNullOrBlank()) agentState.applyPluginDraft(prefill)
+    val panel = outcome.openPanel
+    if (panel != null) {
+        pushRoute(AppRoute.PluginPanel(panel.first, panel.second))
+    }
+    if (prefill.isNullOrBlank() && panel == null) {
+        agentState.notifyPluginAction(outcome.toast)
+    }
+}
+
+private fun startActivityIfAvailable(context: Context, intent: Intent): Boolean =
+    try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+
+private fun openAppDetailsSettings(context: Context) {
+    startActivityIfAvailable(
+        context,
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        ),
+    )
+}
+
 private fun Context.findActivity(): Activity? {
     var current: Context = this
     while (current is ContextWrapper) {
@@ -1783,6 +2170,7 @@ private data class MoveToProjectRequest(
 private data class MessageMutationTarget(
     val messageId: String,
     val laterTurnCount: Int,
+    val isResend: Boolean = false,
 )
 
 // 保持根路由被覆盖页 alpha 恒为 1f（由 NavDisplayEffects.dimAmount 统一叠加黑幕压暗）：
@@ -1839,6 +2227,14 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Subagents,
     AppRoute.ConversationTitleSettings,
     AppRoute.AssistantOverlaySettings,
+    AppRoute.CustomSystemPrompt,
+    AppRoute.SkillMarket,
+    AppRoute.GitHubAccount,
+    AppRoute.SplitPlanning,
+    AppRoute.AgentPlugins,
+    is AppRoute.PluginDetail,
+    is AppRoute.PluginPanel,
+    AppRoute.NotificationAutomation,
     AppRoute.Characters,
     is AppRoute.CharacterDetail,
     is AppRoute.CharacterEditor,
@@ -1847,6 +2243,10 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Permissions,
     AppRoute.SystemEnhance,
     AppRoute.AppearanceSettings,
+    AppRoute.AppIconSettings,
+    AppRoute.TokenUsage,
+    AppRoute.AppInspectSettings,
+    AppRoute.SelfHelpDoctor,
     AppRoute.SpeechSettings,
     AppRoute.SpeechRecognition,
     AppRoute.SpeechSynthesis,

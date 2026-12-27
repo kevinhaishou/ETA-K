@@ -62,6 +62,17 @@ internal object AgentSubagentToolCatalog {
                     ),
             )
             .put(
+                "profile",
+                JSONObject()
+                    .put("type", "string")
+                    .put(
+                        "description",
+                        "可选。Subagent Profile 名：内置 explore（只读探索）/ coder（工程执行）/ plan（只读规划），" +
+                            "或用户在工作区 agents/<name>.md 定义的自定义 Profile。指定后按该 Profile 的系统提示与工具白名单执行；" +
+                            "只读 Profile 会强制 readonly。省略时使用通用同构子智能体。",
+                    ),
+            )
+            .put(
                 "fork",
                 JSONObject()
                     .put("type", "boolean")

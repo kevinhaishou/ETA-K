@@ -22,9 +22,13 @@ sealed interface AgentHomeAction {
     data class FilePathAttached(val path: String) : AgentHomeAction
     data class RemoveFileReference(val id: String) : AgentHomeAction
     data class EditMessage(val id: String) : AgentHomeAction
+    data class QuoteMessage(val id: String) : AgentHomeAction
+    data object ClearQuote : AgentHomeAction
     data object CancelMessageEdit : AgentHomeAction
     data class DeleteMessage(val id: String) : AgentHomeAction
     data class RegenerateMessage(val id: String) : AgentHomeAction
+    /** 从这条用户消息重新发送（截断其后的轮次并重跑）。 */
+    data class ResendMessage(val id: String) : AgentHomeAction
     data class BranchConversation(val conversationId: String, val messageId: String) : AgentHomeAction
     data class SelectReplyCandidate(val id: String, val index: Int) : AgentHomeAction
     data object OpenTools : AgentHomeAction

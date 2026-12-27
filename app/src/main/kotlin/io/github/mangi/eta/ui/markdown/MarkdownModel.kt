@@ -1,5 +1,16 @@
 package io.github.mangi.eta.ui.markdown
 
+import io.github.mangi.eta.ui.markdown.rich.ChartBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.DocumentBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.ImageGridSpec
+import io.github.mangi.eta.ui.markdown.rich.InteractiveUiSpec
+import io.github.mangi.eta.ui.markdown.rich.ListBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.KeyValueBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.TableBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.TaskStatusSpec
+import io.github.mangi.eta.ui.markdown.rich.VideoCardSpec
+import io.github.mangi.eta.ui.markdown.rich.MermaidBlockSpec
+
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.AnnotatedString
 import io.ratex.DisplayList
@@ -64,6 +75,67 @@ internal data class MarkdownCode(
     val language: String?,
     override val text: AnnotatedString,
 ) : MarkdownTextBlock
+
+/** Mermaid 图表块：由 ```mermaid 围栏解析而来。 */
+internal data class MarkdownMermaid(
+    override val offset: Int,
+    val spec: MermaidBlockSpec,
+    val isStreamingOpen: Boolean = false,
+) : MarkdownBlock
+
+/** 图片画廊块：由 ```eta-gallery 围栏解析而来。 */
+internal data class MarkdownImageGallery(
+    override val offset: Int,
+    val spec: ImageGridSpec,
+) : MarkdownBlock
+
+/** 图表块：由 ```eta-chart 围栏解析而来。 */
+internal data class MarkdownChart(
+    override val offset: Int,
+    val spec: ChartBlockSpec,
+) : MarkdownBlock
+
+/** 任务进度块：由 ```eta-task 围栏解析而来。 */
+internal data class MarkdownTaskStatus(
+    override val offset: Int,
+    val spec: TaskStatusSpec,
+) : MarkdownBlock
+
+/** 视频卡片块：由 ```eta-video 围栏解析而来。 */
+internal data class MarkdownVideo(
+    override val offset: Int,
+    val spec: VideoCardSpec,
+) : MarkdownBlock
+
+/** 文档块：由 ```eta-doc 围栏解析而来。 */
+internal data class MarkdownDocCard(
+    override val offset: Int,
+    val spec: DocumentBlockSpec,
+) : MarkdownBlock
+
+/** 交互控件块：由 ```eta-ui 围栏解析而来。 */
+internal data class MarkdownInteractiveUi(
+    override val offset: Int,
+    val spec: InteractiveUiSpec,
+) : MarkdownBlock
+
+/** 列表块：由 ```eta-list 围栏解析而来，行可带标题/副标题/尾部与语义色。 */
+internal data class MarkdownListCard(
+    override val offset: Int,
+    val spec: ListBlockSpec,
+) : MarkdownBlock
+
+/** 键值块：由 ```eta-kv 围栏解析而来，用于参数、配置一类的对照展示。 */
+internal data class MarkdownKeyValueCard(
+    override val offset: Int,
+    val spec: KeyValueBlockSpec,
+) : MarkdownBlock
+
+/** 表格块：由 ```eta-table 围栏解析而来，与 Markdown 原生表格视觉一致但可带标题。 */
+internal data class MarkdownTableCard(
+    override val offset: Int,
+    val spec: TableBlockSpec,
+) : MarkdownBlock
 
 /**
  * 独立块级数学公式（`$$...$$` 或 `\[...\]`）。

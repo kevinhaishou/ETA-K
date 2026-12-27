@@ -3,6 +3,8 @@ package io.github.mangi.eta.agent.subagent
 import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
+import io.github.mangi.eta.agent.model.AgentRoundBudget
+import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -86,7 +88,17 @@ internal class SubagentExecutor(
         val resumeId = args.optString("resume").trim()
         val requestedName = args.optString("name").trim()
         val requestedFork = args.optBoolean("fork", false)
-        val requestedReadonly = args.optBoolean("readonly", false)
+        // 可选 Profile：指定后按该 Profile 的系统提示与工具白名单执行；只读 Profile 强制 readonly。
+        val profileName = args.optString("profile").trim()
+        val profile = if (profileName.isNotEmpty()) {
+            SubagentProfileCatalog.get(profileName) ?: return errorResult(
+                "UNKNOWN_SUBAGENT_PROFILE",
+                "未找到 Subagent Profile「$profileName」；可用：" +
+                    SubagentProfileCatalog.listAll().joinToString("、") { it.name },
+            )
+        } else null
+        val requestedReadonly = args.optBoolean("readonly", false) ||
+            (profile != null && !profile.allowWriteFilesAndTerminal)
         val isResume = resumeId.isNotEmpty()
 
         if (isResume && requestedFork) {
@@ -154,6 +166,7 @@ internal class SubagentExecutor(
                         forked = requestedFork,
                         initialHistory = seedHistory,
                         controller = childController,
+                        profileName = profile?.name,
                     )
                 ) {
                     is SubagentSessionStore.CreateOutcome.Created -> {
@@ -307,6 +320,18 @@ internal class SubagentExecutor(
                 }
             }
 
+            val effectiveExtraSystemContext = buildString {
+                profile?.let { append(it.buildSystemPrompt()) }
+                if (extraSystemContext.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(extraSystemContext)
+                }
+            }
+            val effectiveToolFilter: ((JSONArray) -> JSONArray)? = when {
+                profile == null -> parentToolFilter
+                parentToolFilter == null -> { tools -> profile.filterTools(tools) }
+                else -> { tools -> profile.filterTools(parentToolFilter(tools)) }
+            }
             val response = AgentModelClient.complete(
                 config = resolvedConfig,
                 prompt = effectiveUserPrompt,
@@ -322,10 +347,16 @@ internal class SubagentExecutor(
                 capabilitiesProvider = capabilitiesProvider,
                 sessionId = if (effectiveForked) sessionScopeKey else "$sessionScopeKey-$subagentId",
                 operationId = "${toolCall.id}-$subagentId",
-                extraSystemContext = extraSystemContext,
+                extraSystemContext = effectiveExtraSystemContext,
                 deviceProfile = deviceProfile,
-                toolFilter = parentToolFilter,
+                toolFilter = effectiveToolFilter,
                 maxRounds = settings.effectiveMaxSteps,
+                // 子代理软提醒沿用普通对话预算的 65% 推导，保持与其 maxSteps 独立设置一致。
+                // 子代理沿用自身的步数上限推导软提醒，失败/超时熔断阈值与主对话一致。
+                loopGuardConfig = AgentLoopGuard.Config(
+                    softReminderRound = AgentRoundBudget.deriveSoftReminderRound(settings.effectiveMaxSteps),
+                    hardStopRound = settings.effectiveMaxSteps,
+                ),
                 repeatToolBreakerEnabled = true,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)

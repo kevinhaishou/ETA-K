@@ -45,6 +45,10 @@
   <string name="character_section_description">Character profile</string>
   <string name="character_section_greetings">Greetings</string>
   <string name="character_section_prompts">Prompts</string>
+  <string name="character_section_depth_prompt">Depth prompt</string>
+  <string name="character_field_depth_prompt">Prompt inserted at depth</string>
+  <string name="character_field_depth">Insertion depth</string>
+  <string name="character_field_depth_role">Insertion role (system/user/assistant)</string>
   <string name="character_section_credits">Credits</string>
 
   <string name="character_greeting_default">Default greeting</string>

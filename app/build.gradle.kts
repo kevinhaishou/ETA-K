@@ -65,7 +65,8 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        // 独立包名：与官方 etak 并存，沿用现有 etakk 数据目录
+        applicationId = "io.github.kevinhaishou.etakk"
         minSdk = 34
         targetSdk = 37
         // 版本号维护在根目录 version.properties，单独提交版本号更新不触发 main 分支 CI 构建。
@@ -75,6 +76,27 @@ android {
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
             abiFilters += "arm64-v8a"
+        }
+
+        // 离线识别原生层：transcribe.cpp + CPU-only ggml，产出 libeta_transcribe_jni.so。
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DGGML_NATIVE=OFF",
+                    "-DGGML_OPENMP=OFF",
+                    "-DGGML_BLAS=OFF",
+                )
+                cppFlags += "-O2"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/local-speech/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -94,7 +116,6 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
             // 版本名带构建类型标记，设置页与 APK 文件名据此区分 Debug 包
             versionNameSuffix = "-debug" + buildMetadataSuffix
             // CI 或本地提供发布证书时复用固定签名，确保 Debug 包可连续覆盖安装
@@ -233,6 +254,11 @@ dependencies {
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)
+
+    // 离线识别：sherpa-onnx（SenseVoice ONNX 后端，见 app/libs/*.aar）
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
+    // 离线识别：Vosk 的 Java 绑定（原生 .so 由 AAR 自带，仅 arm64 生效）
+    implementation("com.alphacephei:vosk-android:0.3.75")
 
     // Coroutines：显式引入，避免依赖传递版本不确定
     implementation(libs.kotlinx.coroutines.android)

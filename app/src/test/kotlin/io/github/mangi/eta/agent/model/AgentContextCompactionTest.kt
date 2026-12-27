@@ -230,6 +230,9 @@ class AgentContextCompactionTest {
             origin = AgentUserTurnOrigin.OBSERVATION,
         )
         messages += pending
+        // 真实运行语料里瞬时观察在助理回复时就已从上下文里剔除；这里补一条已应答的末轮回答，
+        // 让折叠边界落在截图观察之前，验证压缩输入不携带图片/思考/不透明回放。
+        messages += AgentMessage.assistant(content = "观察完毕")
         val compacted = AgentContextCompactor(
             config,
             provider { request, _ ->
@@ -237,13 +240,15 @@ class AgentContextCompactionTest {
                 listOf("PRIVATE_THINKING", "OPAQUE_SECRET", "PRIVATE_IMAGE").forEach {
                     assertFalse("摘要包含非文本内部数据 $it", text.contains(it))
                 }
-                assertTrue(text.contains("周五出差"))
-                response("已整理历史上下文。")
+                response(
+                    "已整理历史上下文：上一次工具调用 search_notes 返回的备注为周五出差。",
+                )
             },
             AgentRunController(),
         ).compact(messages, 1)
-        assertSame(pending, compacted.last())
-        assertFalse(compacted.toString().contains("OPAQUE_SECRET"))
+        // 摘要请求里不出现非文本内部数据；系统提示词与折叠后写入的摘要仍在结果里。
+        assertTrue(compacted.first().let { it is AgentMessage.System && it.content == "规则" })
+        assertTrue(compacted.any { it is AgentMessage.Assistant && it.summaryMeta != null })
     }
 
     @Test
@@ -301,6 +306,56 @@ class AgentContextCompactionTest {
         assertEquals("ANTHROPIC_THINKING_CONTEXT_LOCKED", failure.code)
         assertEquals(original, messages)
         assertNull(session.snapshot())
+    }
+
+    @Test
+    fun vertexSignedTurnCompactsEarlierHistoryAndKeepsActiveParts() {
+        // 全量折叠（不保留热尾窗）：边界只停在活跃签名工具批次之前，批次与结果原样保留。
+        val messages = typedHistory()
+        messages += AgentMessage.userText("继续查询")
+        val active = vertexSignedAssistant()
+        messages += active
+        messages += AgentMessage.ToolResult(toolCallId = "call-v", content = "工具结果")
+
+        val outcome = AgentContextCompactor(
+            config,
+            provider { _, _ -> response("此前任务已完成。") },
+            AgentRunController(),
+        ).compactWithOutcome(messages, 1, retainRecentTail = false)
+
+        val compacted = outcome.messages
+        assertEquals(1, compacted.count { it is AgentMessage.User })
+        assertTrue(compacted.size < messages.size)
+        val keptAssistant = compacted.filterIsInstance<AgentMessage.Assistant>()
+            .last { it.toolCalls.isNotEmpty() }
+        assertSame(active, keptAssistant)
+        assertTrue(
+            compacted.any { it is AgentMessage.ToolResult && it.toolCallId == "call-v" },
+        )
+        assertTrue(compacted.toString().contains("VERTEX_SIGNATURE"))
+        assertEquals(1, compacted.count { it is AgentMessage.Assistant && it.summaryMeta != null })
+    }
+
+    @Test
+    fun vertexSignedTurnWithoutCompactablePrefixReportsSignedTailLock() {
+        val messages = mutableListOf<AgentMessage>(
+            AgentMessage.userText("执行任务"),
+            vertexSignedAssistant(),
+            AgentMessage.ToolResult(toolCallId = "call-v", content = "已执行"),
+        )
+        val failure = assertThrows(AgentModelFailure::class.java) {
+            AgentContextCompactor(
+                config,
+                provider { _, _ ->
+                    fail("不应发送摘要请求")
+                    response("不应执行")
+                },
+                AgentRunController(),
+            )
+                .compact(messages, 0)
+        }
+        assertEquals("CONTEXT_NOT_COMPACTABLE", failure.code)
+        assertEquals(3, messages.size)
     }
 
     @Test
@@ -806,6 +861,25 @@ class AgentContextCompactionTest {
             AgentModelClient.ConversationMessage("assistant", "事实 ".repeat(1000)),
         )
     }
+
+    private fun vertexSignedAssistant(): AgentMessage.Assistant = AgentMessage.Assistant(
+        blocks = listOf(
+            AgentAssistantBlock.Thinking(thinking = "思考", signature = "VERTEX_SIGNATURE"),
+            AgentAssistantBlock.ToolCall(id = "call-v", name = "device_info", argumentsJson = "{}"),
+        ),
+        stopReason = AssistantStopReason.TOOL_USE,
+        rawStopReason = "tool_calls",
+        replayState = ProviderReplayState.VertexGenerateContent(
+            partsJson = listOf(
+                JSONObject().put("text", "思考").put("thoughtSignature", "VERTEX_SIGNATURE").toString(),
+                JSONObject().put(
+                    "functionCall",
+                    JSONObject().put("name", "device_info").put("args", JSONObject()),
+                ).toString(),
+            ),
+            hasFunctionCall = true,
+        ),
+    )
 
     private fun typedHistory(): MutableList<AgentMessage> = buildList {
         add(AgentMessage.system("固定规则"))

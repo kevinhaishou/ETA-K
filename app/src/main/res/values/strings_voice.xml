@@ -183,7 +183,16 @@
 
     <!-- Speech model catalog, OpenAI-compatible UI, Doubao 3.0 voices, and account voices -->
     <string name="speech_asr_openai">OpenAI-compatible · Transcription</string>
+    <string name="speech_asr_system">System speech recognition</string>
+    <string name="speech_asr_note_system">Uses the on-device speech recognition service (e.g. Honor/Google); no API key or model download needed.</string>
+    <string name="speech_asr_local">Local · Offline</string>
+    <string name="speech_asr_note_local">Runs on this device using a downloaded or imported model. Recorded audio stays on device.</string>
+    <string name="speech_asr_offline">On-device model (ONNX)</string>
+    <string name="speech_asr_note_offline">Whole-utterance recognition with sherpa-onnx. Import the model and tokens.txt in settings; audio never leaves the device.</string>
+    <string name="speech_offline_model_required">Select an offline recognition model first</string>
     <string name="speech_tts_openai">OpenAI-compatible</string>
+    <string name="speech_tts_android">System offline TTS</string>
+    <string name="speech_tts_clone">Voice clone (on-device)</string>
     <string name="speech_asr_model">Recognition model</string>
     <string name="speech_model_custom">Custom model</string>
     <string name="speech_model_custom_summary">Enter a newly released or gateway model ID</string>

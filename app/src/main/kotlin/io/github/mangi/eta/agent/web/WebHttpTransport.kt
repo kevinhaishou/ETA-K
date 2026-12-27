@@ -48,6 +48,17 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         .callTimeout(30, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+    /**
+     * 只走 HTTP/1.1 的客户端。
+     *
+     * Bing 图片搜索对 Android Conscrypt + HTTP/2 的组合会下发反爬挑战页或降级精简页，
+     * 结果卡片与查询词对不上（表现为"搜猫却返回水管打压、校徽"）；同一请求退回
+     * HTTP/1.1 即返回完整结果页。仅图片搜索这类对协议敏感的场景使用。
+     */
+    private val http1Client = client.newBuilder()
+        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+        .build()
+
     private val closed = AtomicBoolean(false)
     private val activeCalls = ConcurrentHashMap.newKeySet<Call>()
 
@@ -65,6 +76,7 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
         body: ByteArray? = null,
         contentType: String? = null,
         maxBytes: Int = MAX_RESPONSE_BYTES,
+        forceHttp1: Boolean = false,
     ): WebHttpResponse {
         require(maxBytes in 1..MAX_RESPONSE_BYTES)
         val normalizedMethod = method.trim().uppercase(Locale.ROOT)
@@ -102,7 +114,7 @@ internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
                 requestBuilder.get()
             }
             val request = requestBuilder.build()
-            val call = client.newCall(request)
+            val call = (if (forceHttp1) http1Client else client).newCall(request)
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
             activeCalls += call
             if (closed.get()) call.cancel()

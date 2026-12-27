@@ -136,6 +136,9 @@ class GeminiRuntimeIntegrationTest {
             signedCall(),
             AgentMessage.ToolResult(toolCallId = "call-1", content = "已执行"),
         )
+        // Interactions 的思考步骤签名绑定原始位置：工具结果回传前必须保持原请求前缀。
+        assertTrue(SignedToolContext.hasPendingResponse(messages))
+        assertTrue(SignedToolContext.blocksCompaction(messages))
         val failure = assertThrows(AgentModelFailure::class.java) {
             AgentContextCompactor(config, provider { _, _ -> error("不能发送摘要请求") }, AgentRunController())
                 .compact(messages, 0)
@@ -144,6 +147,47 @@ class GeminiRuntimeIntegrationTest {
         messages += AgentMessage.assistant(content = "任务完成")
         assertFalse(SignedToolContext.hasPendingResponse(messages))
     }
+
+    @Test
+    fun vertexSignedToolChainDoesNotBlockPrefixCompaction() {
+        val messages = mutableListOf<AgentMessage>(
+            AgentMessage.userText("执行任务"),
+            AgentMessage.assistant(content = "已经读取本机状态，结果汇总如下：" + "详情说明 ".repeat(200)),
+            AgentMessage.userText("继续"),
+            signedVertexCall(),
+            AgentMessage.ToolResult(toolCallId = "call-v", content = "已执行"),
+        )
+        assertTrue(SignedToolContext.hasPendingResponse(messages))
+        assertFalse(SignedToolContext.blocksCompaction(messages))
+        val compacted = AgentContextCompactor(
+            config,
+            provider { _, _ ->
+                AgentMessage.assistant(
+                    content = "先前的任务已完成：第一条用户消息要求执行任务，助手回复已完成，随后用户要求继续；" +
+                        "这些历史已折叠为摘要，未保留工具原文。",
+                )
+            },
+            AgentRunController(),
+        ).compact(messages, 0, retainRecentTail = false)
+        assertTrue(compacted.size < messages.size)
+        assertTrue(compacted.any { it is AgentMessage.ToolResult && it.toolCallId == "call-v" })
+        assertTrue(compacted.toString().contains("vertex-opaque-fixture"))
+    }
+
+    private fun signedVertexCall(): AgentMessage.Assistant = AgentMessage.assistant(
+        toolCalls = listOf(AgentModelClient.ToolCall("call-v", "get_current_context", "{}")),
+        stopReason = AssistantStopReason.TOOL_USE,
+        rawStopReason = "tool_calls",
+        replayState = ProviderReplayState.VertexGenerateContent(
+            partsJson = listOf(
+                JSONObject().put("type", "thought")
+                    .put("thoughtSignature", "vertex-opaque-fixture").toString(),
+                JSONObject().put("type", "functionCall").put("id", "call-v")
+                    .put("name", "get_current_context").put("args", JSONObject()).toString(),
+            ),
+            hasFunctionCall = true,
+        ),
+    )
 
     @Test
     fun searchReplacesLocalToolOnlyForSupportedModel() {

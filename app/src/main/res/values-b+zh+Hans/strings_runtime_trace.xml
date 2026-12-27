@@ -721,6 +721,7 @@
     <!-- AgentContextCompactor & AgentContextSummarizer errors -->
     <string name="compactor_err_no_complete_batch">没有可安全压缩的完整历史批次。</string>
     <string name="compactor_err_no_history">没有可压缩的历史内容。</string>
+    <string name="compactor_err_signed_tail_locked">当前工具回合的签名与工具结果尚未配对，本轮没有可压缩的前置历史。</string>
     <string name="compactor_err_no_reduction">摘要未能缩小上下文，原始上下文已保留。</string>
     <string name="summarizer_err_invalid_summary">模型未返回完整且有界的摘要，原始上下文已保留。</string>
     <string name="summarizer_err_truncated">模型生成摘要时输出被截断，原始上下文已保留。</string>

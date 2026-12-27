@@ -327,6 +327,12 @@
   <string name="overlay_stopped">已停止</string>
   <string name="action_regenerate">重新產生</string>
   <string name="conversation_regenerate_current_turn">目前這輪對話將由新產生的回覆取代。</string>
+  <string name="conversation_resend_title">重發這則訊息？</string>
+  <plurals name="conversation_resend_later_turns">
+    <item quantity="other">將刪除之後 %d 輪對話，並重新傳送這則訊息。</item>
+  </plurals>
+  <string name="action_resend">重發</string>
+  <string name="chat_resend_action">重發</string>
   <string name="time_now">現在</string>
   <string name="conversation_section_pinned">已釘選</string>
   <string name="conversation_section_history">歷史對話</string>
@@ -1665,6 +1671,24 @@
   <string name="compaction_sheet_summary_tokens">摘要 %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">此筆歷史壓縮記錄未儲存摘要正文。</string>
   <string name="compaction_sheet_footer_note">此摘要已替代較早對話繼續傳送給模型；原始歷史仍儲存在本機，可按需檢索。</string>
+    <string name="crash_notification_body">%1$s\n日誌已儲存至：%2$s</string>
+    <string name="crash_notification_channel_desc">應用意外結束時顯示本機日誌路徑並可一鍵開啟診斷頁</string>
+    <string name="crash_notification_channel_name">崩潰診斷提醒</string>
+    <string name="crash_notification_title">Eta Flat 剛才意外結束</string>
+    <string name="crash_action_copy">複製診斷報告</string>
+    <string name="crash_action_restart">重新啟動應用</string>
+    <string name="crash_action_share">分享日誌檔案</string>
+    <string name="crash_copied_toast">診斷報告已複製</string>
+    <string name="crash_log_path_label">本機日誌路徑（點擊複製）：</string>
+    <string name="crash_overlay_close">關閉</string>
+    <string name="crash_overlay_copy_log">複製日誌</string>
+    <string name="crash_overlay_open_detail">詳情 / 分享</string>
+    <string name="crash_overlay_title">Eta Flat 已崩潰</string>
+    <string name="crash_page_default_headline">處理程序意外崩潰</string>
+    <string name="crash_page_subtitle">已儲存本機診斷報告，請複製或在回饋管道分享，以便我們儘快修復。</string>
+    <string name="crash_page_title">Eta Flat 剛才意外結束</string>
+    <string name="crash_path_copied_toast">日誌路徑已複製到剪貼簿</string>
+    <string name="crash_share_failed">無法分享日誌檔案</string>
 
   <!-- 本機 Magpie 閘道 -->
   <string name="magpie_title">Magpie 本機閘道</string>

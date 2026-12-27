@@ -80,5 +80,9 @@
     <string name="capability_workspace_files">工作区文件</string>
     <string name="capability_workspace_empty_summary">导入文件，或通过终端任务生成文件</string>
     <string name="capability_workspace_file_export">%1$s · 点按导出</string>
+    <string name="settings_tool_profile">工具档位</string>
+    <string name="settings_tool_profile_full">全能（全部已启用工具）</string>
+    <string name="settings_tool_profile_dev">开发（文件与终端）</string>
+    <string name="settings_tool_profile_chat">纯聊（不调用工具）</string>
     <string name="settings_tools_list">工具列表</string>
 </resources>

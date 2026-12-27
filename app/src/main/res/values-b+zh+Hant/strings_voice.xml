@@ -183,7 +183,16 @@
 
     <!-- 語音模型目錄、OpenAI 相容、豆包 3.0 音色與帳號音色 -->
     <string name="speech_asr_openai">OpenAI 相容 · 音訊轉寫</string>
+    <string name="speech_asr_system">系統語音辨識</string>
+    <string name="speech_asr_note_system">使用系統內建語音辨識服務（如榮耀/Google），無需 API Key 或下載模型。</string>
+    <string name="speech_asr_local">本機離線辨識</string>
+    <string name="speech_asr_note_local">使用本機下載或匯入的模型辨識，錄音不會上傳網路。</string>
+    <string name="speech_asr_offline">本機離線辨識（ONNX）</string>
+    <string name="speech_asr_note_offline">用 sherpa-onnx 整段辨識。先在設定裡匯入模型與 tokens.txt，錄音不會上傳網路。</string>
+    <string name="speech_offline_model_required">請先選擇離線辨識模型</string>
     <string name="speech_tts_openai">OpenAI 相容</string>
+    <string name="speech_tts_android">系統離線語音（本機引擎）</string>
+    <string name="speech_tts_clone">語音複製（本機）</string>
     <string name="speech_asr_model">辨識模型</string>
     <string name="speech_model_custom">自訂模型</string>
     <string name="speech_model_custom_summary">手動填寫新發布或閘道支援的模型識別碼</string>

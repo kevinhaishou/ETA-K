@@ -27,6 +27,7 @@ internal fun SpeechAsrModelRow(store: SpeechSettingsStore) {
     var editingCustom by rememberSaveable(settings.asr) { mutableStateOf(false) }
     val custom = editingCustom || presetIndex < 0 || hasCustomSubModel
     val storedPrimary = when (settings.asr) {
+        AsrProvider.SYSTEM -> ""
         AsrProvider.QWEN_REALTIME -> settings.qwenAsr.model
         AsrProvider.QWEN_FLASH -> settings.qwenAsr.flashModel
         AsrProvider.QWEN_FILE -> settings.qwenAsr.fileModel
@@ -34,6 +35,8 @@ internal fun SpeechAsrModelRow(store: SpeechSettingsStore) {
         AsrProvider.MIMO -> settings.mimoAsr.model
         AsrProvider.OPENAI_COMPATIBLE -> settings.openaiAsr.model
         AsrProvider.DEEPSEEK -> ""
+        AsrProvider.LOCAL -> ""
+        AsrProvider.OFFLINE -> settings.offlineModelId
     }
     val items = presets.map { preset ->
         DropdownItem(
@@ -116,7 +119,7 @@ internal fun SpeechTtsModelRow(store: SpeechSettingsStore) {
         TtsProvider.MINIMAX -> settings.minimaxTts.model
         TtsProvider.MIMO -> settings.mimoTts.model
         TtsProvider.OPENAI_COMPATIBLE -> settings.openaiTts.model
-        TtsProvider.NONE, TtsProvider.DEEPSEEK -> ""
+        TtsProvider.NONE, TtsProvider.DEEPSEEK, TtsProvider.ANDROID, TtsProvider.CLONE -> ""
     }
     val items = presets.map { preset ->
         DropdownItem(

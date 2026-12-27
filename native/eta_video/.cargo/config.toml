@@ -1,0 +1,11 @@
+[target.aarch64-linux-android]
+linker = "aarch64-linux-android34-clang"
+ar = "llvm-ar"
+# NDK 30 已移除独立的 libunwind（并入 libc++），但 Rust 预编译的 std
+# 仍把 -lunwind 写死在链接参数里。这里把 shim/ 目录加进库搜索路径，
+# 里面放的是指向 libc++ 的同名软链，避免重新编译 std。
+rustflags = [
+  "-C", "link-arg=--sysroot=/usr/lib/android-sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot",
+  "-C", "link-arg=-L/workspace/ETA-K/native/eta_video/shim",
+  "-C", "panic=abort",
+]

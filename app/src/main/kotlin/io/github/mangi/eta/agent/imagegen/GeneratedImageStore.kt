@@ -360,11 +360,49 @@ internal object GeneratedImageStore {
                 .getOrNull() ?: return null
             return bytes to normalizeMimeType(mime, bytes)
         }
+        if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            // eta-gallery 的图片是第三方直链，没有本地文件可读，必须在线抓一次；
+            // 否则保存画廊图片必然失败在这里。
+            return downloadRemoteBytes(trimmed)
+        }
         val file = File(trimmed.removePrefix("file://"))
         if (!file.isFile) return null
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
         return bytes to normalizeMimeType(mimeForExtension(file.extension), bytes)
     }
+
+    /**
+     * 抓取远程图片字节。独立 OkHttp 客户端，不继承 WebView 登录态；
+     * pximg 这类防盗链站点要补来源 Referer，否则拿回的是 403 页面而不是图片。
+     */
+    private fun downloadRemoteBytes(url: String): Pair<ByteArray, String>? = runCatching {
+        val referer = if (url.contains("pixiv.net", true) || url.contains("pximg.net", true)) {
+            "https://www.pixiv.net/"
+        } else {
+            null
+        }
+        val request = okhttp3.Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                    "Chrome/131.0.0.0 Mobile Safari/537.36",
+            )
+            .apply { referer?.let { header("Referer", it) } }
+            .build()
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@runCatching null
+            val bytes = response.body.bytes()
+            if (bytes.isEmpty()) return@runCatching null
+            val header = response.header("Content-Type").orEmpty()
+            bytes to normalizeMimeType(header.substringBefore(';'), bytes)
+        }
+    }.getOrNull()
 
     internal fun normalizeMimeType(mimeType: String, bytes: ByteArray): String {
         val sniffed = sniffMimeType(bytes)

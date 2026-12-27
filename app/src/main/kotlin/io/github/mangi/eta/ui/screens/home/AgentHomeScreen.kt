@@ -9,6 +9,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
+import io.github.mangi.eta.ui.components.chat.ChatQuote
+import io.github.mangi.eta.ui.components.chat.LocalPluginSurfaces
+import io.github.mangi.eta.ui.markdown.rich.InteractiveUiSubmitter
+import io.github.mangi.eta.ui.markdown.rich.LocalInteractiveUiSubmitter
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
 import io.github.mangi.eta.ui.components.chat.LocalCompactionHistorySummaries
 import io.github.mangi.eta.ui.components.chat.extractCompactionHistoryIndex
@@ -41,6 +45,7 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
+    quotedMessage: ChatQuote? = null,
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
     modifier: Modifier = Modifier,
@@ -66,12 +71,28 @@ internal fun AgentHomeScreen(
         } else {
             null
         }
+        // eta-ui 表单提交走正常发送路径：拼好的字段文本直接作为下一条用户消息。
+        // 流式中与压缩中不接受提交，避免插到当前轮次中间。
+        // CompositionLocal 只能在组合中读取，回调里用这份快照。
+        val surfaces = LocalPluginSurfaces.current
+        val interactiveSubmitter = remember(state.isStreaming, state.isCompacting) {
+            if (state.isStreaming || state.isCompacting) {
+                null
+            } else {
+                InteractiveUiSubmitter { payload ->
+                    val prompt = payload.toPrompt()
+                    if (prompt.isNotBlank()) onAction(AgentHomeAction.SubmitMessage(prompt))
+                }
+            }
+        }
         CompositionLocalProvider(
             LocalRoleplayChat provides state.roleplayChatUi(),
             LocalAgentBrowserSession provides browser,
+            LocalInteractiveUiSubmitter provides interactiveSubmitter,
             LocalCompactionHistorySummaries provides compactionHistorySummaries,
         ) {
             AgentChatBody(
+                quotedMessage = quotedMessage,
                 conversationKey = conversationKey,
                 messages = state.messages,
                 modelPickerState = modelPickerState,
@@ -105,15 +126,25 @@ internal fun AgentHomeScreen(
                 onAttachFilePath = { path -> onAction(AgentHomeAction.FilePathAttached(path)) },
                 onRemoveFileReference = { id -> onAction(AgentHomeAction.RemoveFileReference(id)) },
                 onEditMessage = { id -> onAction(AgentHomeAction.EditMessage(id)) },
+                onQuoteMessage = { id -> onAction(AgentHomeAction.QuoteMessage(id)) },
+                onPluginMessageAction = { id, content, item ->
+                    val role = if (state.messages.any { it.id == id && it is UserMessageUi }) "user" else "assistant"
+                    surfaces.runMessageAction(item, id, role, content)
+                },
+                onClearQuote = { onAction(AgentHomeAction.ClearQuote) },
                 onCancelMessageEdit = { onAction(AgentHomeAction.CancelMessageEdit) },
                 onDeleteMessage = { id -> onAction(AgentHomeAction.DeleteMessage(id)) },
                 onRegenerateMessage = { id -> onAction(AgentHomeAction.RegenerateMessage(id)) },
+                onResendMessage = { id -> onAction(AgentHomeAction.ResendMessage(id)) },
                 onBranchMessage = { id ->
                     conversationKey?.let { onAction(AgentHomeAction.BranchConversation(it, id)) }
                 },
                 onSelectReplyCandidate = { id, index -> onAction(AgentHomeAction.SelectReplyCandidate(id, index)) },
                 onSuggestionClick = { prompt ->
                     onAction(AgentHomeAction.SubmitMessage(prompt))
+                },
+                onSubmitUserQuestionReply = { _, reply ->
+                    onAction(AgentHomeAction.SubmitMessage(reply.messageToAgent))
                 },
                 onRunTraceClick = { onAction(AgentHomeAction.ExpandRunTrace) },
                 onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },

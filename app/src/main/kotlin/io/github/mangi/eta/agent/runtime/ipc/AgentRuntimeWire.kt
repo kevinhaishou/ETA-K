@@ -119,6 +119,13 @@ internal object AgentRuntimeWire {
     private const val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
+    /**
+     * Runtime 服务所在包名。默认取 BuildConfig.APPLICATION_ID（上游方案），
+     * fork 改包名后由 EtaApp.onCreate 按 packageName 覆写，双保险避免跨包绑定 exported=false 的服务被系统拒绝。
+     */
+    @Volatile
+    var runtimePackage: String = MODULE_PACKAGE
+
     private const val KEY_TYPE = "type"
     private const val KEY_RUN_ID = "run_id"
     private const val KEY_PROMPT = "prompt"
@@ -308,7 +315,7 @@ internal object AgentRuntimeWire {
     )
 
     fun serviceIntent(): Intent =
-        Intent(ACTION_BIND).setComponent(ComponentName(MODULE_PACKAGE, SERVICE_CLASS))
+        Intent(ACTION_BIND).setComponent(ComponentName(runtimePackage, SERVICE_CLASS))
 
     private val json = Json {
         ignoreUnknownKeys = true

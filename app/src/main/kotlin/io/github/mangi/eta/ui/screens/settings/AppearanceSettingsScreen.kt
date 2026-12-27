@@ -51,6 +51,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.ui.components.chat.EmptySuggestionMode
+import io.github.mangi.eta.ui.components.chat.EmptySuggestionPicker
+import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -316,6 +320,11 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        item(key = "appearance_chat_background") {
+            SmallTitle(text = "聊天背景")
+            ChatBackgroundSettingsSection()
+        }
+
         item(key = "appearance_navigation") {
             SmallTitle(text = stringResource(R.string.appearance_group_navigation))
             Card(
@@ -323,6 +332,73 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
+                // 回车发送属于输入习惯：与偏好存储一致走后端 isEnabled，避免另开一套状态。
+                val prefs = remember { Prefs.localAgentPreferences() }
+                val suggestionBackdrop = currentGlassOverlayBackdrop()
+                var enterToSend by remember(prefs) {
+                    mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_ENTER_TO_SEND))
+                }
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_enter_to_send),
+                    summary = stringResource(R.string.appearance_enter_to_send_summary),
+                    checked = enterToSend,
+                    enabled = prefs != null,
+                    onCheckedChange = { enabled ->
+                        prefs?.edit()?.putBoolean(Prefs.Keys.AGENT_ENTER_TO_SEND, enabled)?.apply {
+                            if (commit()) enterToSend = enabled
+                        }
+                    },
+                )
+                // 开屏建议三档：智能抽签 / 自定义 / 隐藏。
+                val suggestionModes = EmptySuggestionMode.entries
+                val suggestionModeLabels = suggestionModes.map { mode ->
+                    stringResource(
+                        when (mode) {
+                            EmptySuggestionMode.SMART -> R.string.appearance_suggestion_mode_smart
+                            EmptySuggestionMode.CUSTOM -> R.string.appearance_suggestion_mode_custom
+                            EmptySuggestionMode.HIDDEN -> R.string.appearance_suggestion_mode_hidden
+                        },
+                    )
+                }
+                var suggestionMode by remember(prefs) {
+                    mutableStateOf(Prefs.emptySuggestionMode(prefs))
+                }
+                var customSuggestions by remember(prefs) {
+                    mutableStateOf(Prefs.emptySuggestionCustom(prefs).joinToString("\n"))
+                }
+                GlassDropdownPreference(
+                    title = stringResource(R.string.appearance_suggestion_mode),
+                    items = suggestionModeLabels,
+                    selectedIndex = suggestionModes.indexOf(suggestionMode).coerceAtLeast(0),
+                    backdrop = suggestionBackdrop,
+                    enabled = prefs != null,
+                    onSelectedIndexChange = { index ->
+                        val chosen = suggestionModes.getOrNull(index) ?: EmptySuggestionMode.SMART
+                        prefs?.edit()?.putString(Prefs.Keys.EMPTY_SUGGESTION_MODE, chosen.wireValue)?.apply {
+                            if (commit()) suggestionMode = chosen
+                        }
+                    },
+                )
+                if (suggestionMode == EmptySuggestionMode.CUSTOM) {
+                    // 一行一条，最多 6 条；保存时统一裁剪空行与重复。
+                    SettingsTextField(
+                        label = stringResource(R.string.appearance_suggestion_custom_label),
+                        value = customSuggestions,
+                        singleLine = false,
+                        enabled = prefs != null,
+                        onChange = { customSuggestions = it },
+                    )
+                    ArrowPreference(
+                        title = stringResource(R.string.appearance_suggestion_custom_save),
+                        enabled = prefs != null,
+                        onClick = {
+                            val sanitized = EmptySuggestionPicker.sanitizeCustom(customSuggestions.lines())
+                            prefs?.edit()
+                                ?.putString(Prefs.Keys.EMPTY_SUGGESTION_CUSTOM, sanitized.joinToString("\n"))
+                                ?.apply { commit() }
+                        },
+                    )
+                }
                 SwitchPreference(
                     title = stringResource(R.string.appearance_swipe_dismiss),
                     summary = stringResource(R.string.appearance_swipe_dismiss_summary),

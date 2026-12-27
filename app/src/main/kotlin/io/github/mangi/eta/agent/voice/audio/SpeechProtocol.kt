@@ -65,6 +65,8 @@ internal fun validateSpeechSettings(
                 SpeechErrorCode.CONFIGURATION,
                 AppStrings.get(R.string.voice_i18n_config_tts_required, "请先在设置中配置语音播报"),
             )
+            // 系统离线朗读与声音复刻都不需要 API Key 或云端模型，跳过校验。
+            TtsProvider.ANDROID, TtsProvider.CLONE -> Unit
             TtsProvider.QWEN -> {
                 required(secrets.qwenTts, R.string.voice_i18n_field_qwen_tts_api_key, "千问播报 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_tts_model, "语音模型")
@@ -150,6 +152,7 @@ internal fun validateSpeechSettings(
     } else {
         val resolved = SpeechModelCatalog.resolveAsr(settings)
         when (settings.asr) {
+            AsrProvider.SYSTEM -> Unit
             AsrProvider.MIMO -> {
                 required(secrets.mimoAsr, R.string.voice_i18n_field_mimo_asr_api_key, "MiMo 识别 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_asr_model, "识别模型")
@@ -165,6 +168,16 @@ internal fun validateSpeechSettings(
                 required(secrets.openaiAsr, R.string.voice_i18n_field_openai_asr_api_key, "OpenAI 兼容识别 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_asr_model, "识别模型")
                 speechBaseUrl(settings.openaiAsr.baseUrl)
+            }
+            AsrProvider.LOCAL -> Unit
+            // 离线 ONNX：模型与 tokens 由设置区导入并校验，这里只确认已选模型。
+            AsrProvider.OFFLINE -> {
+                if (settings.offlineModelId.isBlank()) {
+                    throw SpeechFailure(
+                        SpeechErrorCode.CONFIGURATION,
+                        AppStrings.get(R.string.speech_offline_model_required, "请先选择离线识别模型"),
+                    )
+                }
             }
             AsrProvider.DOUBAO -> {
                 required(secrets.doubaoAsr, R.string.voice_i18n_field_doubao_asr_credentials, "豆包识别凭据")

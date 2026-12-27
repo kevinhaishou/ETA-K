@@ -205,6 +205,17 @@ private fun MarkdownBlockColumn(
 private fun MarkdownBlock.firstRevealKey(): RevealBlockKey? = when (this) {
     is MarkdownTextBlock -> if (text.isNotEmpty()) revealKey else null
     is MarkdownMath -> if (rawSource.isNotEmpty() || latex.isNotEmpty()) revealKey else null
+    is MarkdownMermaid,
+    is MarkdownImageGallery,
+    is MarkdownChart,
+    is MarkdownTaskStatus,
+    is MarkdownVideo,
+    is MarkdownDocCard,
+    is MarkdownInteractiveUi,
+    is MarkdownListCard,
+    is MarkdownKeyValueCard,
+    is MarkdownTableCard,
+    -> null
     is MarkdownList -> items.firstNotNullOfOrNull { item ->
         item.markerRevealKey ?: item.blocks.firstNotNullOfOrNull(MarkdownBlock::firstRevealKey)
     }
@@ -259,6 +270,26 @@ private fun MarkdownBlockView(block: MarkdownBlock, scope: MarkdownRenderScope) 
             modifier = Modifier.semantics { heading() },
         )
         is MarkdownCode -> MarkdownCodeBlock(block, scope)
+        is MarkdownMermaid -> io.github.mangi.eta.ui.markdown.rich.MermaidPreviewCard(
+            spec = block.spec,
+            style = scope.style,
+            isStreamingOpen = block.isStreamingOpen,
+        )
+        is MarkdownImageGallery -> io.github.mangi.eta.ui.markdown.rich.EtaImageGalleryCard(
+            spec = block.spec,
+            style = scope.style,
+        )
+        is MarkdownChart -> io.github.mangi.eta.ui.markdown.rich.EtaChartCard(
+            spec = block.spec,
+            style = scope.style,
+        )
+        is MarkdownTaskStatus -> io.github.mangi.eta.ui.markdown.rich.EtaTaskStatusCard(spec = block.spec)
+        is MarkdownVideo -> io.github.mangi.eta.ui.markdown.rich.EtaVideoCard(spec = block.spec, style = scope.style)
+        is MarkdownDocCard -> io.github.mangi.eta.ui.markdown.rich.EtaDocumentCard(spec = block.spec)
+        is MarkdownInteractiveUi -> io.github.mangi.eta.ui.markdown.rich.EtaInteractiveUiCard(spec = block.spec)
+        is MarkdownListCard -> io.github.mangi.eta.ui.markdown.rich.EtaListCard(spec = block.spec)
+        is MarkdownKeyValueCard -> io.github.mangi.eta.ui.markdown.rich.EtaKeyValueCard(spec = block.spec)
+        is MarkdownTableCard -> io.github.mangi.eta.ui.markdown.rich.EtaTableCard(spec = block.spec)
         is MarkdownMath -> MarkdownDisplayMathBlock(
             block = block,
             style = scope.style,

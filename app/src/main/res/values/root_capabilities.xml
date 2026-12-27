@@ -81,5 +81,9 @@
     <string name="capability_workspace_files">Workspace files</string>
     <string name="capability_workspace_empty_summary">Import files or generate them through terminal tasks</string>
     <string name="capability_workspace_file_export">%1$s · Tap to export</string>
+    <string name="settings_tool_profile">Tool profile</string>
+    <string name="settings_tool_profile_full">Full (all enabled tools)</string>
+    <string name="settings_tool_profile_dev">Dev (files and terminal)</string>
+    <string name="settings_tool_profile_chat">Chat only (no tools)</string>
     <string name="settings_tools_list">Tool list</string>
 </resources>

@@ -70,6 +70,21 @@
 -keep class io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayCommandMain {
     public static void main(java.lang.String[]);
 }
+
+# 本机离线识别：JNI 以固定类名/方法名导出（eta_transcribe_jni），
+# Vosk / sherpa-onnx 的 AAR 类也由独立识别进程按反射/回调方式使用。
+-keep class io.github.mangi.eta.agent.voice.local.GgufSpeechNative { *; }
+-keep class org.vosk.** { *; }
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# JNA 在 native 侧按字段名查找 com.sun.jna.Pointer.peer（Native.initIDs），
+# 并按方法名映射动态库符号；被 R8 重命名后 Vosk 初始化会抛
+# UnsatisfiedLinkError: Can't obtain peer field ID for class com.sun.jna.Pointer。
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { *; }
+# JNA 的 AWT 分支仅用于桌面 JVM，Android 没有 java.awt；关掉缺失类告警，不影响裁剪结果。
+-dontwarn com.sun.jna.**
+-dontwarn java.awt.**
 -keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
     public static void main(java.lang.String[]);
 }

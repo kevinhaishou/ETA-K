@@ -93,9 +93,10 @@ internal object AgentConversationStore {
     fun load(
         context: Context,
         initialSelection: InitialSelection = InitialSelection.Persisted,
+        loadSelectedContent: Boolean = true,
     ): Snapshot =
         runBlocking(Dispatchers.IO) {
-            loadSnapshot(context.applicationContext, initialSelection)
+            loadSnapshot(context.applicationContext, initialSelection, loadSelectedContent)
         }
 
     suspend fun save(
@@ -223,6 +224,7 @@ internal object AgentConversationStore {
     private suspend fun loadSnapshot(
         context: Context,
         initialSelection: InitialSelection,
+        loadSelectedContent: Boolean = true,
     ): Snapshot {
         val database = EtaDatabase.get(context)
         val dao = database.conversationDao()
@@ -271,12 +273,12 @@ internal object AgentConversationStore {
             InitialSelection.Persisted -> dao.state()?.selectedConversationId?.takeIf { it in states }
             is InitialSelection.Specific -> initialSelection.conversationId.takeIf { it in states }
         }
-        val loaded = selected?.let { loadConversation(context, it) }
+        val loaded = if (loadSelectedContent) selected?.let { loadConversation(context, it) } else null
         if (selected != null && loaded != null) {
             states[selected] = loaded
         }
-        val effectiveSelected = selected.takeIf { loaded != null }
-        val unaligned = if (effectiveSelected != null && loaded != null &&
+        val effectiveSelected = if (loadSelectedContent) selected.takeIf { loaded != null } else selected
+        val unaligned = if (loadSelectedContent && effectiveSelected != null && loaded != null &&
             dao.nextMessageIndex(effectiveSelected) != loaded.messageStartIndex + loaded.messages.size
         ) setOf(effectiveSelected) else emptySet()
 
@@ -743,6 +745,19 @@ internal object AgentConversationStore {
 
             else -> null
         }
+            // 统一写入发送时间：有已知时间就保留，否则取当前时刻。
+            // 仅供气泡展示，不参与模型上下文。
+            ?.copy(createdAt = resolvePersistTime(this))
+
+    /** 消息时间：UI 模型已知时间就沿用，否则用落库时刻兜底。 */
+    private fun resolvePersistTime(message: AgentChatMessageUi): Long {
+        val known = when (message) {
+            is UserMessageUi -> message.createdAt
+            is AgentMessageUi -> message.createdAt
+            else -> 0L
+        }
+        return known.takeIf { it > 0L } ?: System.currentTimeMillis()
+    }
 
     private fun ConversationMessageEntity.toMessageOrNull(): AgentChatMessageUi? =
         when (type) {
@@ -751,6 +766,7 @@ internal object AgentConversationStore {
                 content = content,
                 images = imagesJson.toStringList(),
                 isEdited = isEdited,
+                createdAt = createdAt,
             )
 
             TYPE_ASSISTANT -> AgentMessageUi(
@@ -774,6 +790,7 @@ internal object AgentConversationStore {
                     decodeTokens = decodeTokens,
                 ).takeUnless { it.isEmpty },
                 sources = sourcesJson.toSourceList(),
+                createdAt = createdAt,
             )
 
             TYPE_SYSTEM_NOTICE -> SystemNoticeCode.fromWireValue(content)?.let { code ->

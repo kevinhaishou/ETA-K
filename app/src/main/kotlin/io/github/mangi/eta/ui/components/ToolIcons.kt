@@ -19,9 +19,11 @@ import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.HapticIntensity
 import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Keyboard
 import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Location
 import top.yukonga.miuix.kmp.icon.symbol.Maintenance
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
@@ -71,6 +73,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "app_functions" -> MiuixIcons.Symbol.Widget
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> MiuixIcons.Symbol.GlobalVpn
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> MiuixIcons.Symbol.Search
+    "image_search", "图片搜索", "圖片搜尋", "Image search" -> MiuixIcons.Symbol.Image
     "browser_read" -> MiuixIcons.Symbol.BookCourseSchedule
     "fetch_url" -> MiuixIcons.Symbol.Document
     "browser_interact" -> MiuixIcons.Symbol.HapticIntensity
@@ -91,7 +94,10 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "present_to_user" -> MiuixIcons.Symbol.Forward
     "press_key" -> MiuixIcons.Symbol.Keyboard
     "open_system_panel" -> MiuixIcons.Symbol.SmallWindow
-    "read_image", "show_image" -> MiuixIcons.Symbol.Image
+    "read_image" -> MiuixIcons.Symbol.Image
+    "update_task_list" -> MiuixIcons.Symbol.ListView
+    "ask_user_question" -> MiuixIcons.Symbol.Info
+    "app_inspect" -> MiuixIcons.Symbol.Computer
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",
         -> MiuixIcons.Symbol.Widget

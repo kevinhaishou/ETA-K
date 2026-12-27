@@ -29,6 +29,11 @@ import io.github.mangi.eta.agent.voice.audio.SpeechPcmOutput
 import io.github.mangi.eta.agent.voice.audio.SpeechSegmentFade
 import io.github.mangi.eta.agent.voice.audio.speechFailure
 import io.github.mangi.eta.agent.voice.audio.validateSpeechSettings
+import io.github.mangi.eta.agent.voice.SystemTtsPlayer
+import io.github.mangi.eta.agent.voice.clone.CloneVoiceEngineCache
+import io.github.mangi.eta.agent.voice.clone.CloneVoicePlayback
+import io.github.mangi.eta.agent.voice.clone.CloneVoiceStore
+import io.github.mangi.eta.data.model.TtsProvider
 
 internal data class SpeechPlaybackState(val messageId: String? = null, val loading: Boolean = false, val error: String? = null)
 
@@ -50,6 +55,7 @@ internal class SpeechPlaybackController(
     private var output: SpeechAudioOutput? = null
     private var lease: SpeechAudioLease? = null
     private var playbackActive = false
+    private var systemTts: SystemTtsPlayer? = null
 
     fun speak(messageId: String, text: String, settings: SpeechSettings? = null, credentials: SpeechCredentials? = null) {
         stop()
@@ -57,11 +63,20 @@ internal class SpeechPlaybackController(
         mutableState.value = SpeechPlaybackState(messageId, loading = true)
         job = scope.launch(Dispatchers.Main.immediate) {
             try {
-                lease = SpeechAudioLease(context, interruptOnScreenOff) { stop() }.also { it.acquire(playback = false) }
                 val rawConfig = settings ?: SpeechSettingsRepository.settings()
                 val rawSecrets = credentials ?: SpeechSettingsRepository.credentials(context)
                 val (config, secrets) = SpeechSettingsRepository.resolveDeepSeekFallback(rawConfig, rawSecrets)
                 validateSpeechSettings(config, secrets, synthesis = true)
+                // 系统离线朗读与声音复刻走独立播放路径，不申请 PCM 音轨 lease。
+                if (config.tts == TtsProvider.ANDROID) {
+                    playSystemTts(config, text, session)
+                    return@launch
+                }
+                if (config.tts == TtsProvider.CLONE) {
+                    playCloneVoice(config, text, session)
+                    return@launch
+                }
+                lease = SpeechAudioLease(context, interruptOnScreenOff) { stop() }.also { it.acquire(playback = false) }
                 val readable = withContext(Dispatchers.Default) { SpeechText.readable(text) }
                 if (readable.isBlank()) {
                     throw SpeechFailure(
@@ -98,6 +113,50 @@ internal class SpeechPlaybackController(
                 if (session == generation) stop()
             }
         }
+    }
+
+    /** 系统离线朗读：直接用本机 TextToSpeech 引擎逐段播完，不经过云端合成。 */
+    private suspend fun playSystemTts(config: SpeechSettings, text: String, session: Long) {
+        val readableText = withContext(Dispatchers.Default) { SpeechText.readable(text) }
+        if (readableText.isBlank()) {
+            throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "这条消息没有可朗读的正文")
+        }
+        val tts = systemTts ?: SystemTtsPlayer(context).also { systemTts = it }
+        for (chunk in SpeechText.chunks(readableText.take(4000))) {
+            if (session != generation) return
+            tts.speak(chunk, config)
+        }
+        if (session == generation) stop()
+    }
+
+    /** 声音复刻：加载本地模型逐段合成并播放，模型借用权用后归还。 */
+    private suspend fun playCloneVoice(config: SpeechSettings, text: String, session: Long) {
+        val readableText = withContext(Dispatchers.Default) { SpeechText.readable(text) }
+        if (readableText.isBlank()) {
+            throw SpeechFailure(SpeechErrorCode.NO_SPEECH, "这条消息没有可朗读的正文")
+        }
+        val reference = CloneVoiceStore.loadReference(context)
+        val referenceText = CloneVoiceStore.referenceText(context)
+        val engine = withContext(Dispatchers.IO) {
+            CloneVoiceEngineCache.acquire(context, CloneVoiceStore.modelDir(context))
+        }
+        val sampleRate = engine.sampleRate
+        try {
+            for (chunk in SpeechText.chunks(readableText.take(4000))) {
+                if (session != generation) return
+                val samples = engine.synthesize(
+                    text = chunk,
+                    reference = reference,
+                    referenceRate = CloneVoiceStore.SAMPLE_RATE,
+                    referenceText = referenceText,
+                )
+                if (samples.isEmpty()) break
+                CloneVoicePlayback.play(samples, sampleRate, shouldStop = { session != generation })
+            }
+        } finally {
+            CloneVoiceEngineCache.release()
+        }
+        if (session == generation) stop()
     }
 
     /**

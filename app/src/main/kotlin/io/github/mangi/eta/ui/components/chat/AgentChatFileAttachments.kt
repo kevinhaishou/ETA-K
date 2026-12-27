@@ -251,9 +251,15 @@ internal fun AgentAttachmentPickerButton(
     )
     val onSelectOption: (Int) -> Unit = { index ->
         when (index) {
-            0 -> photoPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
+            // 系统 Photo Picker 缺失或被 ROM 裁剪时 launch 会抛异常；此时降级到通用文档选择器，
+            // 至少保证还能选到图片，而不是点了没反应。
+            0 -> runCatching {
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            }.onFailure {
+                runCatching { filePicker.launch(arrayOf("image/*")) }
+            }
             1 -> filePicker.launch(arrayOf("*/*"))
             2 -> folderPicker.launch(null)
             3 -> {

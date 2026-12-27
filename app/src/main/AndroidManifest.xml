@@ -52,6 +52,9 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="${applicationId}.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
+android:protectionLevel="signature" />
+
+    <uses-permission android:name="${applicationId}.permission.CONTROL_ACCESSIBILITY_PROTECTION" />
 
     <permission
         android:name="${applicationId}.permission.CONTROL_ASSISTANT_SELECTION"
@@ -93,10 +96,8 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.Eta"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- launcher 入口由下方 activity-alias 承担：同一 App 可挂多套图标，
+                 用户在「应用图标与快捷方式」里切换别名即可换图标，且不会出现重复图标。 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -108,6 +109,91 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- 六套可选图标别名：默认只启用第一套，切换时由应用内启用其他别名并禁用当前别名。 -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherInk"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ink"
+            android:label="@string/app_icon_variant_ink"
+            android:roundIcon="@mipmap/ic_launcher_ink"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAurora"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_aurora"
+            android:label="@string/app_icon_variant_aurora"
+            android:roundIcon="@mipmap/ic_launcher_aurora"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherMono"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:label="@string/app_icon_variant_mono"
+            android:roundIcon="@mipmap/ic_launcher_mono"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSand"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sand"
+            android:label="@string/app_icon_variant_sand"
+            android:roundIcon="@mipmap/ic_launcher_sand"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherMoss"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_moss"
+            android:label="@string/app_icon_variant_moss"
+            android:roundIcon="@mipmap/ic_launcher_moss"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".ui.screens.browser.AgentBrowserActivity"
@@ -176,6 +262,34 @@
         <service
             android:name=".agent.runtime.AgentRuntimeService"
             android:exported="false" />
+
+        <!-- 插件悬浮窗：清单声明 contributes.overlay 且用户在插件详情页手动打开时才启动。 -->
+        <service
+            android:name=".ui.screens.plugins.PluginOverlayService"
+            android:exported="false" />
+
+        <!-- 离线识别（GGUF/Vosk/SenseVoice）：原生库只在这条进程里加载，崩了也不牵连聊天。 -->
+        <service
+            android:name=".agent.voice.local.LocalSpeechService"
+            android:exported="false"
+            android:process=":local_speech" />
+
+        <!-- 离线识别（ONNX/sherpa-onnx）：整段识别，模型按需加载并空闲释放。 -->
+        <service
+            android:name=".agent.voice.offline.OfflineAsrService"
+            android:exported="false"
+            android:process=":asr" />
+
+        <!-- 崩溃诊断：独立进程承载崩溃报告页与悬浮提示，避免主进程崩溃时连带失效。 -->
+        <activity
+            android:name=".ui.screens.crash.CrashReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":crash" />
+        <service
+            android:name=".ui.screens.crash.CrashOverlayService"
+            android:exported="false"
+            android:process=":crash" />
 
         <service
             android:name=".agent.runtime.AgentExecutionService"

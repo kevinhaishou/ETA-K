@@ -9,6 +9,7 @@ import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
+import io.github.mangi.eta.agent.model.AgentRoundBudget
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 
@@ -56,6 +57,58 @@ internal object Prefs {
         const val AGENT_MIND_EXCLUDED_PACKAGES_JSON = "agent_mind_excluded_packages_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
+        /** 敏感工具执行前的会话内审批卡开关。 */
+        const val AGENT_TOOL_APPROVAL_ENABLED = "agent_tool_approval_enabled"
+
+        /**
+         * 主对话单次执行的轮数上限（0 = 不限）。
+         *
+         * 只在主对话循环生效；子代理有自己的 maxSteps 设置，互不影响。
+         * 达到上限时 AgentLoop 会强制进入收尾回合，拒绝新的工具调用并要求模型总结。
+         */
+        const val AGENT_MAX_ROUNDS = "agent_max_rounds"
+
+        /**
+         * 完整执行轮数预算 JSON（AgentRoundBudget）。
+         *
+         * 存在时优先于 AGENT_MAX_ROUNDS；用于统一控制普通对话/子代理/编排执行层。
+         */
+        const val AGENT_ROUND_BUDGET_JSON = "agent_round_budget_json"
+
+        /**
+         * 工具档位：full（全能）/ dev（开发）/ chat（纯聊）。
+         *
+         * 只在原有工具开关之上进一步收窄，不放宽任何权限。
+         */
+        const val AGENT_TOOL_PROFILE = "agent_tool_profile"
+        /** 双阶段编排（规划层 ↔ 执行层）；默认关闭，开启后按冻结计划派发执行层。 */
+        const val AGENT_ORCHESTRATOR_ENABLED = "agent_orchestrator_enabled"
+        /** 应用运行时透视（需 Root）：零注入只读目标进程 ART 内存与 View 树。 */
+        const val AGENT_APP_INSPECT_ENABLED = "agent_app_inspect_enabled"
+        const val AGENT_APP_INSPECT_TIER = "agent_app_inspect_tier"
+        const val AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED = "agent_app_inspect_advanced_risk_accepted"
+        const val AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW = "agent_app_inspect_allow_secure_window"
+        const val AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS = "agent_app_inspect_redact_sensitive_fields"
+        const val AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON = "agent_app_inspect_blocked_packages_json"
+        const val AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON = "agent_app_inspect_allowed_packages_json"
+
+        /**
+         * 空对话开屏建议模式：smart（智能抽签）/ custom（自定义文案）/ hidden（隐藏）。
+         *
+         * 存字符串而不是布尔，便于后续再加档位而不做迁移。
+         */
+        const val EMPTY_SUGGESTION_MODE = "empty_suggestion_mode"
+
+        /** 自定义开屏建议文案，换行分隔，最多 6 条。 */
+        const val EMPTY_SUGGESTION_CUSTOM = "empty_suggestion_custom"
+
+        /**
+         * 回车键直接发送消息。
+         *
+         * 关闭时回车换行、只能点发送按钮；开启时回车发送、Shift+回车换行。
+         * 仅影响输入框键盘行为，不改变任何发送流程。
+         */
+        const val AGENT_ENTER_TO_SEND = "agent_enter_to_send"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -72,6 +125,12 @@ internal object Prefs {
             AGENT_SUBAGENT_ENABLED to true,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
+            AGENT_TOOL_APPROVAL_ENABLED to true,
+            AGENT_ENTER_TO_SEND to false,
+            AGENT_APP_INSPECT_ENABLED to false,
+            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED to false,
+            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW to false,
+            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS to true,
             AGENT_MIND_ENABLED to true,
             AGENT_MIND_MULTI_SOURCE_ENABLED to true,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED to true,
@@ -88,6 +147,20 @@ internal object Prefs {
             AGENT_SUBAGENT_ENABLED,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
+            AGENT_TOOL_APPROVAL_ENABLED,
+            AGENT_ENTER_TO_SEND,
+            EMPTY_SUGGESTION_MODE,
+            EMPTY_SUGGESTION_CUSTOM,
+            AGENT_TOOL_PROFILE,
+            AGENT_ORCHESTRATOR_ENABLED,
+            AGENT_APP_INSPECT_ENABLED,
+            AGENT_APP_INSPECT_TIER,
+            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED,
+            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW,
+            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS,
+            AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON,
+            AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON,
+            AGENT_ROUND_BUDGET_JSON,
             AGENT_MIND_ENABLED,
             AGENT_MIND_MULTI_SOURCE_ENABLED,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED,
@@ -193,9 +266,112 @@ internal object Prefs {
         return preferences?.getBoolean(key, default) ?: default
     }
 
+    /** 读取本地字符串偏好；缺失时回落到调用方给的默认值。 */
+    fun getLocalString(
+        key: String,
+        default: String = "",
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): String = runCatching {
+        preferences?.getString(key, default)
+    }.getOrNull() ?: default
+
     fun getString(key: String): String {
         return remote?.getString(key, "") ?: ""
     }
+
+    /** 当前工具档位；未设置时按全能处理，保持与旧版行为一致。 */
+    fun toolProfile(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): io.github.mangi.eta.agent.model.AgentToolProfile =
+        io.github.mangi.eta.agent.model.AgentToolProfile.fromWireValue(
+            runCatching { preferences?.getString(Keys.AGENT_TOOL_PROFILE, null) }.getOrNull(),
+        )
+
+    /** 是否开启双阶段编排；未设置时关闭，保持默认单层执行。 */
+    fun orchestratorEnabled(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): Boolean = runCatching {
+        preferences?.getBoolean(Keys.AGENT_ORCHESTRATOR_ENABLED, false) ?: false
+    }.getOrDefault(false)
+
+    /** 开屏建议模式；旧版没有该配置时默认智能抽签。 */
+    fun emptySuggestionMode(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): io.github.mangi.eta.ui.components.chat.EmptySuggestionMode {
+        val raw = runCatching {
+            preferences?.getString(Keys.EMPTY_SUGGESTION_MODE, null)
+        }.getOrNull()
+        return io.github.mangi.eta.ui.components.chat.EmptySuggestionMode.fromWireValue(raw)
+            ?: io.github.mangi.eta.ui.components.chat.EmptySuggestionMode.SMART
+    }
+
+    /** 自定义开屏建议文案；换行分隔，读回时统一裁剪空行与重复。 */
+    fun emptySuggestionCustom(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): List<String> = runCatching {
+        preferences?.getString(Keys.EMPTY_SUGGESTION_CUSTOM, null)
+    }.getOrNull()
+        ?.lines()
+        ?.let { io.github.mangi.eta.ui.components.chat.EmptySuggestionPicker.sanitizeCustom(it) }
+        .orEmpty()
+
+    /** 主对话轮数上限；0 表示不限（保持上游默认行为）。 */
+    fun agentMaxRounds(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): Int = runCatching {
+        preferences?.getInt(Keys.AGENT_MAX_ROUNDS, 0) ?: 0
+    }.getOrDefault(0).coerceAtLeast(0)
+
+    /**
+     * 完整执行轮数预算。
+     *
+     * 存在 AGENT_ROUND_BUDGET_JSON 时以其为准；否则回退到旧版 AGENT_MAX_ROUNDS，
+     * 将旧值迁移为对应的 CUSTOM 预算（保留旧的整数上限语义），再回退到 STANDARD 默认。
+     */
+    fun roundBudget(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): AgentRoundBudget {
+        val fromJson = AgentRoundBudget.fromJson(
+            runCatching { preferences?.getString(Keys.AGENT_ROUND_BUDGET_JSON, null) }
+                .getOrNull(),
+        )
+        if (fromJson != AgentRoundBudget.DEFAULT) return fromJson
+
+        // 可靠迁移旧版 AGENT_MAX_ROUNDS：显式设置过且 > 0 时映射为 CUSTOM 预算，保留旧的有限上限语义。
+        val prefs = preferences
+        val hasLegacy = prefs?.contains(Keys.AGENT_MAX_ROUNDS) == true
+        val legacy = agentMaxRounds(prefs)
+        if (hasLegacy && legacy > 0) {
+            return AgentRoundBudget(
+                preset = AgentRoundBudget.Preset.CUSTOM,
+                customNormalHardStop = legacy,
+                customExecutorHardStop = legacy,
+                customOrchestratorMaxCycles = AgentRoundBudget.DEFAULT.customOrchestratorMaxCycles,
+            ).sanitized()
+        }
+
+        // 无预算配置且旧版未显式设置上限时，采用新预算默认（STANDARD）。
+        return AgentRoundBudget.DEFAULT
+    }
+
+    /** 持久化完整执行轮数预算。 */
+    fun setRoundBudget(
+        budget: AgentRoundBudget,
+        service: XposedService? = null,
+    ): Boolean {
+        val local = localAgent ?: return false
+        val encoded = budget.sanitized().toJson()
+        val committed = runCatching {
+            local.edit().putString(Keys.AGENT_ROUND_BUDGET_JSON, encoded).commit()
+        }.getOrDefault(false)
+        if (committed && service != null) {
+            reconcileAgentPreferences(service)
+        }
+        return committed
+    }
+
+    /** 敏感工具审批卡开关。 */
+    fun toolApprovalEnabled(): Boolean = isEnabled(Keys.AGENT_TOOL_APPROVAL_ENABLED)
 
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,

@@ -10,7 +10,26 @@ import org.json.JSONObject
 internal class NativePersonalQueries(
     private val resolver: PhoneProviderAccess,
     private val userId: Int,
+    private val honorNotepad: Boolean = android.os.Build.MANUFACTURER.equals("HONOR", ignoreCase = true),
 ) {
+    fun readHonorNote(args: JSONObject): JSONObject {
+        val id = PhoneOperation.text(args, "note_id", required = true, max = 40)!!
+        if (!HONOR_NOTE_ID.matches(id)) PhoneOperation.error("INVALID_ARGUMENT", "note_id 必须是原始荣耀便签 UUID")
+        val uri = Uri.parse("content://$userId@com.hihonor.provider.NotePad/notes")
+        val columns = arrayOf("uuid", "title", "summary", "search_content", "modify_time", "delete_flag")
+        val cursor = resolver.query(uri, columns, "uuid=? AND delete_flag=0", arrayOf(id), null)
+            ?: PhoneOperation.error("PERSONAL_DATA_UNAVAILABLE", "荣耀便签没有返回可读取结果")
+        val row = cursor.use {
+            if (!it.moveToFirst()) return PhoneOperation.failure("NOTE_NOT_FOUND", "未找到荣耀便签")
+            JSONObject()
+                .put("note_id", it.getString(it.getColumnIndexOrThrow("uuid")))
+                .put("title", it.getString(it.getColumnIndexOrThrow("title")).orEmpty())
+                .put("content", it.getString(it.getColumnIndexOrThrow("search_content"))?.take(20000).orEmpty())
+                .put("updated_at", it.getLong(it.getColumnIndexOrThrow("modify_time")))
+        }
+        return PhoneOperation.ok("read_note").put("note", row)
+    }
+
     data class Source(
         val uri: String,
         val columns: List<String>,
@@ -25,7 +44,7 @@ internal class NativePersonalQueries(
         if (args.has("current_only")) PhoneOperation.boolean(args, "current_only")
         if (args.has("match") && args.optString("match") != "name")
             PhoneOperation.error("INVALID_ARGUMENT", "当前数据源不支持此检索方式")
-        val source = sources.getValue(tool)
+        val source = honorSourceFor(tool, honorNotepad)
         val query = PhoneOperation.text(args, "query", false, 200)
         val limit = PhoneOperation.integer(args, "limit", 1, 30, 10).toInt()
         val offset = PhoneOperation.integer(args, "offset", 0, 10000, 0).toInt()
@@ -98,7 +117,8 @@ internal class NativePersonalQueries(
                 if (tool == "search_media")
                     row.put("uri", "content://media/external/images/media/${row.optString("_id")}")
                 if (tool == "search_contacts") row.put("contact_id", row.optString("_id"))
-                if (tool == "search_notes") row.put("note_id", row.optString("local_id"))
+                if (tool == "search_notes")
+                    row.put("note_id", row.optString("local_id").ifEmpty { row.optString("uuid") })
                 val size = row.toString().length
                 if (size > budget) {
                     more = true
@@ -128,7 +148,7 @@ internal class NativePersonalQueries(
     }
 
     fun probe(tool: String): Boolean {
-        val s = sources.getValue(tool)
+        val s = honorSourceFor(tool, honorNotepad)
         val base = Uri.parse(s.uri)
         return resolver
             .query(
@@ -142,7 +162,22 @@ internal class NativePersonalQueries(
     }
 
     companion object {
+        private val HONOR_NOTE_ID = Regex("""[A-Fa-f0-9]{8}[$][A-Fa-f0-9]{4}[$][A-Fa-f0-9]{4}[$][A-Fa-f0-9]{4}[$][A-Fa-f0-9]{12}""")
         private fun columns(value: String) = value.split(',')
+
+        /** Honor 便签（MagicOS）使用独立 provider，字段与 ColorOS 的 rich_notes 不同。 */
+        private val honorNotesSource = Source(
+            "content://com.hihonor.provider.NotePad/notes",
+            columns("uuid,title,summary,search_content,modify_time,create_time,delete_flag"),
+            columns("title,summary,search_content"),
+            "modify_time",
+            "modify_time",
+            true,
+            "delete_flag=0",
+        )
+
+        private fun honorSourceFor(tool: String, honorNotepad: Boolean): Source =
+            if (tool == "search_notes" && honorNotepad) honorNotesSource else sources.getValue(tool)
 
         val sources =
             mapOf(
