@@ -8,7 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -186,6 +189,11 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                 }
             }
             append("【第一段 · 可自定义】\n")
+            append("已启用：").append(if (CustomizationStore.promptEnabled()) "是" else "否").append('\n')
+            append("模式：").append(PROMPT_MODE_OPTIONS.first { it.first == CustomizationStore.promptMode() }.second).append('\n')
+            append("激活预设：").append(CustomizationStore.activePresetId()?.let { id ->
+                CustomizationStore.promptPresets().firstOrNull { it.id == id }?.name
+            } ?: "无（当前手动内容）").append("\n\n")
             append(CustomizationStore.composeSystemPrompt(builtin).ifBlank { "（为空，不发送）" })
             append("\n\n【第二段 · 运行时附加，不可修改】\n")
             append("每次请求时自动生成：当前模型名、手机操作与工具使用规则，以及 Root、技能、记忆等上下文。")
@@ -222,11 +230,18 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
             title = "最终提示词预览",
             onDismissRequest = { previewing = false },
         ) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     text = previewText,
                     style = MiuixTheme.textStyles.body2,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
                 )
                 DialogActions(
                     confirmText = "关闭",
