@@ -27,8 +27,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 internal val BarBackdropOverhang = 20.dp
 
 @Composable
-internal fun progressiveTopBarBackdrop(backdrop: Backdrop?): Backdrop? =
-    backdrop.takeIf { LocalAppearanceSettings.current.progressiveBlurEnabled && isRuntimeShaderSupported() }
+internal fun progressiveTopBarBackdrop(backdrop: Backdrop?): Backdrop? = null
 
 @Composable
 internal fun TopBarBackdrop(
@@ -77,7 +76,8 @@ internal fun TopBarBackdrop(
                 drawRect(brush = scrimBrush)
             }
     } else {
-        alphaModifier.background(fallbackBrush)
+        // 非玻璃模式使用固定纯色带；壁纸场景由调用方传入 Color.Transparent。
+        alphaModifier.background(if (hasWall) Color.Transparent else backgroundColor)
     }
     TopBarBackdropLayout(
         modifier = modifier,
@@ -131,7 +131,7 @@ internal fun BottomBarBackdrop(
                 drawRect(brush = scrimBrush)
             }
     } else {
-        alphaModifier.background(fallbackBrush)
+        alphaModifier.background(backgroundColor)
     }
     BottomBarBackdropLayout(
         modifier = modifier,

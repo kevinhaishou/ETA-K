@@ -1,19 +1,25 @@
 package io.github.mangi.eta.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalHorizontalCutoutSides
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -25,7 +31,7 @@ fun AdaptiveTopAppBar(
     title: String,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
-    progressiveBlur: Boolean = isRuntimeShaderSupported() && LocalAppearanceSettings.current.progressiveBlurEnabled,
+    progressiveBlur: Boolean = false,
     expandable: Boolean = !rememberIsWideScreen(),
     subtitle: String = "",
     scrollBehavior: ScrollBehavior? = null,
@@ -35,42 +41,45 @@ fun AdaptiveTopAppBar(
     bottomContent: @Composable () -> Unit = {},
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
-    val overrideHorizontalInsets = horizontalCutoutSides != WindowInsetsSides.Horizontal
-    val barContentModifier = if (overrideHorizontalInsets) Modifier.horizontalCutoutPadding() else Modifier
-    if (isContentScrolled != null) {
-        GlassTopAppBar(
-            title = title,
-            isContentScrolled = isContentScrolled,
-            modifier = modifier,
-            contentModifier = barContentModifier,
-            expandable = expandable,
-            progressiveBlur = progressiveBlur,
-            backdrop = backdrop,
-            subtitle = subtitle,
-            scrollBehavior = scrollBehavior,
-            bandBrush = bandBrush,
-            defaultWindowInsetsPadding = !overrideHorizontalInsets,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            bottomContent = bottomContent,
-        )
-    } else {
-        GlassTopAppBar(
-            title = title,
-            modifier = modifier,
-            contentModifier = barContentModifier,
-            expandable = expandable,
-            progressiveBlur = progressiveBlur,
-            backdrop = backdrop,
-            subtitle = subtitle,
-            scrollBehavior = scrollBehavior,
-            bandBrush = bandBrush,
-            defaultWindowInsetsPadding = !overrideHorizontalInsets,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            bottomContent = bottomContent,
-        )
+    val barContentModifier = Modifier
+        .fillMaxWidth()
+        .then(if (horizontalCutoutSides != WindowInsetsSides.Horizontal) Modifier.horizontalCutoutPadding() else Modifier)
+    // ETAK 风格顶栏：固定纯色表面，保留标题、返回键、操作区和底部扩展内容，但完全移除玻璃采样与模糊。
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(surfaceColor)
+            .then(barContentModifier),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                navigationIcon()
+            }
+            Text(
+                text = title,
+                color = MiuixTheme.colorScheme.onSurface,
+                style = MiuixTheme.textStyles.title2,
+                modifier = Modifier.weight(2f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions()
+            }
+        }
+        bottomContent()
     }
 }

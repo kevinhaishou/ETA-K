@@ -419,36 +419,16 @@ internal fun AgentChatInputBar(
                                     cornerRadius = 24.dp,
                                 )
                         } else {
+                            // ETAK 风格：输入框使用固定表面色，不采样背景，也不启用毛玻璃 shader。
                             Modifier
-                                .glassPanel(
-                                    backdrop = glassBackdrop,
-                                    shape = inputShape,
-                                    style = GlassDefaults.style(isDark),
-                                    material = GlassMaterials.puredThinGlass(isDark),
-                                    stroke = GlassEdgeStrokes.forTheme(
-                                        isDark = isDark,
-                                        light = GlassEdgeStrokes.SmallLight,
-                                        dark = GlassEdgeStrokes.SmallDark,
-                                    ),
-                                    shadow = GlassShadows.Regular,
-                                    shading = false,
-                                    fallback = Modifier
-                                        .squircleSurface(
-                                            color = inputBg,
-                                            cornerRadius = 24.dp,
-                                        )
-                                        .squircleBorder(
-                                            width = inputBorderWidth,
-                                            color = inputBorderColor,
-                                            cornerRadius = 24.dp,
-                                        ),
+                                .squircleSurface(
+                                    color = inputBg,
+                                    cornerRadius = 24.dp,
                                 )
-                                .then(
-                                    if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
-                                        Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
-                                    } else {
-                                        Modifier
-                                    },
+                                .squircleBorder(
+                                    width = inputBorderWidth,
+                                    color = inputBorderColor,
+                                    cornerRadius = 24.dp,
                                 )
                         },
                     )
