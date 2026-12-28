@@ -28,6 +28,7 @@ import io.github.mangi.eta.agent.armor.ArmorPolicy
 import io.github.mangi.eta.agent.armor.ArmorSelfTest
 import io.github.mangi.eta.customization.CustomizationStore
 import io.github.mangi.eta.customization.PromptPreset
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -102,6 +103,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(revision) {
+        withContext(Dispatchers.IO) { runCatching { RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance) } }
         if (!deduped) {
             deduped = true
             CustomizationStore.dedupePromptPresets()
@@ -188,7 +190,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
             append("\n\n【第二段 · 运行时附加，不可修改】\n")
             append("每次请求时自动生成：当前模型名、手机操作与工具使用规则，以及 Root、技能、记忆等上下文。")
             append("内容随会话状态变化，此处不展开。\n\n")
-            append("注：角色扮演会话中不发送第一段；破甲帧按当前注入方式决定是否出现。")
+            append("注：角色扮演会话也会发送第一段；角色卡负责人物设定，自定义提示词负责全局行为。破甲帧按当前注入方式决定是否出现。")
         }
     }
 
@@ -352,7 +354,7 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                 )
                 Text(
                     text = if (promptEnabled) {
-                        "生效范围：普通聊天、工具调用和定时任务的下一次请求；当前模式：${PROMPT_MODE_OPTIONS.first { it.first == promptMode }.second}。角色扮演会话使用角色卡提示词，本项不会叠加。修改后新请求立即读取。"
+                        "生效范围：普通聊天、工具调用、角色扮演和定时任务的下一次请求；角色卡与本项会同时发送；当前模式：${PROMPT_MODE_OPTIONS.first { it.first == promptMode }.second}。角色扮演会话会同时发送角色卡与本项提示词。修改后新请求立即读取。"
                     } else {
                         "当前未注入。打开开关后，新请求会按所选模式合成最终系统提示词。"
                     },

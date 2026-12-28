@@ -161,7 +161,7 @@ internal object AgentPromptBuilder {
         ArmorEngine.framesFor(armorSourceText, armorStrength).forEach { frame ->
             add(AgentMessage.system(frame))
         }
-        if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
+        if (config.systemPrompt.isNotBlank()) {
             add(AgentMessage.system(config.systemPrompt))
         }
 

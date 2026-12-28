@@ -136,7 +136,7 @@ class AgentPromptBuilderTest {
         )
 
         assertEquals(
-            listOf("system", "system", "system", "system", "user", "assistant", "user"),
+            listOf("system", "system", "system", "system", "system", "user", "assistant", "user"),
             messages.roles(),
         )
         assertEquals("自定义系统约束", (messages[0] as AgentMessage.System).content)
@@ -178,10 +178,10 @@ class AgentPromptBuilderTest {
         assertTrue(terminal.contains("相关应用私有文件与数据库"))
         assertTrue((messages[3] as AgentMessage.System).content.contains("<subagent>"))
         assertFalse(messages.systemContents().any { it.contains("<web_and_browser>") })
-        assertEquals("旧问题", (messages[4] as AgentMessage.User).plainText())
-        assertEquals("旧回答", (messages[5] as AgentMessage.Assistant).textContent)
+        assertEquals("旧问题", (messages[5] as AgentMessage.User).plainText())
+        assertEquals("旧回答", (messages[6] as AgentMessage.Assistant).textContent)
 
-        val currentParts = (messages[6] as AgentMessage.User).parts
+        val currentParts = (messages[7] as AgentMessage.User).parts
         assertEquals("当前问题", (currentParts[0] as AgentUserContentPart.Text).text)
         assertEquals(image.reference, (currentParts[1] as AgentUserContentPart.Image).reference)
     }
@@ -229,19 +229,19 @@ class AgentPromptBuilderTest {
             skillContext = SkillContext(installedSkills = listOf(skill)),
         )
 
-        assertEquals(listOf("system", "system", "system", "system", "user"), messages.roles())
+        assertEquals(listOf("system", "system", "system", "system", "system", "user"), messages.roles())
         val systemContents = messages.systemContents()
         assertTrue(systemContents.any { it.contains("<web_and_browser>") && it.contains("browser_use") })
         assertFalse(systemContents.any { it.contains("<terminal_and_files>") })
         assertTrue((messages[2] as AgentMessage.System).content.contains("<subagent>"))
         val skillMessage = systemContents.single { it.contains("<available_skills>") }
-        assertEquals(skillMessage, (messages[3] as AgentMessage.System).content)
+        assertEquals(skillMessage, (messages[4] as AgentMessage.System).content)
         assertTrue(skillMessage.contains("id=screen-audit"))
         assertTrue(skillMessage.contains("path=/skills/screen-audit/SKILL.md"))
         assertTrue(skillMessage.contains("capabilities=scripts, assets"))
         assertTrue(skillMessage.contains("description=检查屏幕 并输出 结论"))
         assertTrue(skillMessage.contains("先调用 skills_read"))
-        assertEquals("读取网页", (messages[4] as AgentMessage.User).plainText())
+        assertEquals("读取网页", (messages[5] as AgentMessage.User).plainText())
     }
 
     @Test
