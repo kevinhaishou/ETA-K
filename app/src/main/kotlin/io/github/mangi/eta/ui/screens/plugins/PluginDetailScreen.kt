@@ -26,6 +26,7 @@ import io.github.mangi.eta.agent.plugin.model.PluginAuthType
 import io.github.mangi.eta.agent.plugin.model.PluginSurface
 import io.github.mangi.eta.agent.plugin.runtime.PluginManager
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,6 +36,9 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -58,6 +62,8 @@ internal fun PluginDetailScreen(
     var revision by remember { mutableIntStateOf(0) }
     var tokenDrafts by remember { mutableStateOf(mapOf<String, String>()) }
     var savingAuth by remember { mutableStateOf(false) }
+    var showUninstallDialog by rememberSaveable(pluginId) { mutableStateOf(false) }
+    var uninstalling by remember { mutableStateOf(false) }
     // 悬浮窗开关状态只存在于进程内（服务被系统回收即视为已关闭），随 revision 重读。
     val overlayShowing = remember(pluginId, revision) { PluginOverlayService.isShowing(pluginId) }
 
@@ -367,6 +373,48 @@ internal fun PluginDetailScreen(
                     )
                 }
             }
+        item(key = "uninstall") {
+            TextButton(
+                text = if (uninstalling) "正在删除…" else "删除插件",
+                enabled = !uninstalling && !current.manifest.builtin,
+                onClick = { showUninstallDialog = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+        }
+
+    GlassDialog(
+        show = showUninstallDialog,
+        backdrop = currentGlassOverlayBackdrop(),
+        title = "删除插件？",
+        summary = "将删除 ${record?.manifest?.name ?: pluginId} 的插件文件、本地配置与保存的登录凭据。此操作不可撤销。",
+        onDismissRequest = { if (!uninstalling) showUninstallDialog = false },
+    ) {
+        GlassDialogButton(
+            onClick = { showUninstallDialog = false },
+            role = GlassDialogButtonRole.Normal,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = "取消", style = MiuixTheme.textStyles.button)
+        }
+        GlassDialogButton(
+            onClick = {
+                if (!uninstalling) {
+                    uninstalling = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { manager.uninstall(pluginId) }
+                        }
+                        uninstalling = false
+                        showUninstallDialog = false
+                        if (result.isSuccess) onBack() else revision++
+                    }
+                }
+            },
+            role = GlassDialogButtonRole.Primary,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = if (uninstalling) "正在删除…" else "确认删除", style = MiuixTheme.textStyles.button)
         }
     }
 }
