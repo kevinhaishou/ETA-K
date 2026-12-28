@@ -94,6 +94,7 @@ import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
+import io.github.mangi.eta.ui.components.isChatWallpaperActive
 import io.github.mangi.eta.ui.components.chat.composer.ComposerGhostArgumentHint
 import io.github.mangi.eta.ui.components.chat.composer.ComposerTextFieldSyncEffect
 import io.github.mangi.eta.ui.components.chat.composer.composerHardwareKeyHandler
@@ -367,22 +368,20 @@ internal fun AgentChatInputBar(
         }
 
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-        val wallpaperActive = io.github.mangi.eta.customization.LocalChatBackgroundActive.current
+        val wallpaperActive = isChatWallpaperActive()
         val inputBg = if (wallpaperActive) {
-            // 壁纸模式下玻璃 backdrop 采不到壁纸，用深色半透明近似磨砂玻璃：
-            // 黑色调对任何壁纸都协调，且足够不透明以遮住滚到输入框后方的消息文字。
-            Color.Black.copy(alpha = if (isDark) 0.55f else 0.35f)
+            // 壁纸模式沿用主题容器色，和普通卡片保持同一层灰/白，不再使用黑色半透明框。
+            MiuixTheme.colorScheme.surfaceContainer
         } else if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
             Color(0xFFF5F6F8)
         } else {
             MiuixTheme.colorScheme.surfaceContainer
         }
-        val defaultInputBorderColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
         val inputBorderColor by animateColorAsState(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
                 isHoldingSpeech -> MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
-                else -> defaultInputBorderColor.copy(alpha = if (wallpaperActive) 0.28f else defaultInputBorderColor.alpha)
+                else -> Color.Transparent
             },
             animationSpec = tween(durationMillis = 180),
             label = "input_container_border",
@@ -465,15 +464,14 @@ internal fun AgentChatInputBar(
                         lineHeight = 22.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
-                    // 壁纸模式输入框是深色玻璃底，文字与占位都用白色系，避免深底深字看不清。
-                    val inputInk = if (wallpaperActive) Color.White else MiuixTheme.colorScheme.onSurface
+                    // 输入框使用主题容器色，文字与占位跟随当前主题，不再假设壁纸模式一定是深底。
+                    val inputInk = MiuixTheme.colorScheme.onSurface
                     val character = LocalRoleplayChat.current
                     if (textFieldState.text.isBlank()) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
                                 isHoldingSpeech && holdCancelling -> StatusError
                                 isHoldingSpeech -> MiuixTheme.colorScheme.primary
-                                wallpaperActive -> Color.White.copy(alpha = 0.68f)
                                 else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                             },
                             animationSpec = tween(durationMillis = 150),

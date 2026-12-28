@@ -107,6 +107,7 @@ import io.github.mangi.eta.ui.markdown.rich.InteractiveFormStateStore
 import io.github.mangi.eta.ui.markdown.rich.LocalRichMarkdownHost
 import io.github.mangi.eta.ui.markdown.rich.RichMarkdownInteractionHost
 import io.github.mangi.eta.customization.LocalChatBackgroundActive
+import io.github.mangi.eta.ui.components.isChatWallpaperActive
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
@@ -1628,16 +1629,18 @@ internal fun AgentChatBottomBar(
             }
         }
         Box(modifier = Modifier.fillMaxWidth()) {
-            // 底部以连续垂直渐隐承接悬浮输入胶囊，上方灵动浏览器舞台保持玻璃通透悬浮。
+            // 壁纸模式不在输入框下方铺黑色渐隐带，否则输入区会形成整块黑框。
+            val wallpaperActive = isChatWallpaperActive()
+            val bottomFade = if (wallpaperActive) Color.Transparent else surface
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.26f to surface.copy(alpha = 0.86f),
-                            0.55f to surface.copy(alpha = 0.98f),
-                            1.0f to surface,
+                            0.26f to bottomFade.copy(alpha = if (wallpaperActive) 0f else 0.86f),
+                            0.55f to bottomFade.copy(alpha = if (wallpaperActive) 0f else 0.98f),
+                            1.0f to bottomFade,
                         ),
                     ),
             )

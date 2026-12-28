@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,6 +43,14 @@ fun AdaptiveTopAppBar(
     bottomContent: @Composable () -> Unit = {},
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
+    // 静态顶栏不再折叠，必须把滚动状态归零；否则旧版保存的非零高度上限会让
+    // ExitUntilCollapsedScrollBehavior 吃掉列表手势，表现为设置页滑不动。
+    SideEffect {
+        scrollBehavior?.state?.let { state ->
+            state.heightOffsetLimit = 0f
+            state.heightOffset = 0f
+        }
+    }
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
     val barContentModifier = Modifier
         .fillMaxWidth()
@@ -50,6 +60,7 @@ fun AdaptiveTopAppBar(
         modifier = modifier
             .fillMaxWidth()
             .background(surfaceColor)
+            .statusBarsPadding()
             .then(barContentModifier),
     ) {
         Row(
