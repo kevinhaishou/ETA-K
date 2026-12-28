@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.repository
 import android.content.SharedPreferences
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.customization.CustomizationStore
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -228,7 +229,8 @@ internal object RuntimeConfigRepository {
         }
         return base.copy(
             // 保持与父请求相同的系统提示基线与能力目录开关，使同模型子分身共享完整请求前缀缓存。
-            systemPrompt = if (chosenPair == null) primaryConfig.systemPrompt else base.systemPrompt,
+            // 父配置已经含服务商基线 + 用户自定义提示词；换子代理模型时也保留同一套指令。
+            systemPrompt = primaryConfig.systemPrompt,
             terminalTools = primaryConfig.terminalTools,
             browserTools = primaryConfig.browserTools,
             deviceDirectTools = primaryConfig.deviceDirectTools,
@@ -323,7 +325,9 @@ internal object RuntimeConfigRepository {
         json.encodeToString(if (config.authMode == ProviderAuthModes.API_KEY) config else config.copy(apiKey = ""))
 
     fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
-        val systemPrompt = provider.systemPrompt.orEmpty().trim()
+        // 用户自定义系统提示词必须在创建 runtime 配置时合成；该配置会随请求传入 :runtime，
+        // 不能只在设置页预览，否则模型仍只收到服务商内置提示词。
+        val systemPrompt = CustomizationStore.composeSystemPrompt(provider.systemPrompt.orEmpty())
         val effectiveProtocol = provider.effectiveProtocolFor(model)
         val effectiveBaseUrl = provider.effectiveBaseUrlFor(model)
         val sourceType = resolveSourceType(provider, effectiveProtocol, effectiveBaseUrl)

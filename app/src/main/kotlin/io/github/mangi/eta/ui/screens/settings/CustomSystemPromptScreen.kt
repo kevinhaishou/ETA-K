@@ -350,6 +350,16 @@ internal fun CustomSystemPromptScreen(onBack: () -> Unit) {
                     checked = promptEnabled,
                     onCheckedChange = { CustomizationStore.setPromptEnabled(it) },
                 )
+                Text(
+                    text = if (promptEnabled) {
+                        "生效范围：普通聊天、工具调用和定时任务的下一次请求；当前模式：${PROMPT_MODE_OPTIONS.first { it.first == promptMode }.second}。角色扮演会话使用角色卡提示词，本项不会叠加。修改后新请求立即读取。"
+                    } else {
+                        "当前未注入。打开开关后，新请求会按所选模式合成最终系统提示词。"
+                    },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
                 ArrowPreference(
                     title = "预览最终提示词",
                     summary = "查看合成后发给模型的系统提示词",

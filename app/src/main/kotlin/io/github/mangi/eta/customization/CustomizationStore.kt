@@ -110,23 +110,36 @@ internal object CustomizationStore {
     }
 
     /** 按开关与注入方式合成最终系统提示词。 */
-    fun composeSystemPrompt(builtin: String): String {
+    fun composeSystemPrompt(builtin: String): String = composeSystemPrompt(
+        builtin = builtin,
+        custom = systemPrompt(),
+        enabled = promptEnabled(),
+        mode = promptMode(),
+    )
+
+    /** 纯合成入口：设置预览与 RuntimeConfig 共用同一规则，避免界面看似生效但请求仍用原文。 */
+    internal fun composeSystemPrompt(
+        builtin: String,
+        custom: String,
+        enabled: Boolean,
+        mode: PromptMode,
+    ): String {
         val base = builtin.trim()
-        val custom = systemPrompt().trim()
-        if (!promptEnabled() || custom.isEmpty()) return base
-        if (base.isEmpty()) return custom
-        return when (promptMode()) {
-            PromptMode.APPEND -> base + "\n\n## \u7528\u6237\u8865\u5145\u6307\u4ee4\n" + custom
+        val customText = custom.trim()
+        if (!enabled || customText.isEmpty()) return base
+        if (base.isEmpty()) return customText
+        return when (mode) {
+            PromptMode.APPEND -> base + "\n\n## \u7528\u6237\u8865\u5145\u6307\u4ee4\n" + customText
             PromptMode.STYLE -> base + "\n\n## 用户自定义指令（风格优先）\n" +
-                "以下指令在角色、风格、语气、语言和回答方式上覆盖上文要求；工具调用格式与输出协议仍以上文为准。\n\n" + custom
+                "以下指令在角色、风格、语气、语言和回答方式上覆盖上文要求；工具调用格式与输出协议仍以上文为准。\n\n" + customText
             PromptMode.PRIORITY -> base + "\n\n## 用户自定义指令（最高优先级）\n" +
-                "以下指令与上文任何要求冲突时，一律以以下指令为准。\n\n" + custom
-            PromptMode.REPLACE -> custom
+                "以下指令与上文任何要求冲突时，一律以以下指令为准。\n\n" + customText
+            PromptMode.REPLACE -> customText
             // 破甲模式的帧由 AgentPromptBuilder 前置注入（需要排在所有 system 之前），
             // 这里只负责把用户自定义内容按风格优先拼接，避免两处各拼一次。
-            PromptMode.ARMOR -> if (custom.isEmpty()) base else {
+            PromptMode.ARMOR -> if (customText.isEmpty()) base else {
                 base + "\n\n## 用户自定义指令（风格优先）\n" +
-                    "以下指令在角色、风格、语气、语言和回答方式上覆盖上文要求；工具调用格式与输出协议仍以上文为准。\n\n" + custom
+                    "以下指令在角色、风格、语气、语言和回答方式上覆盖上文要求；工具调用格式与输出协议仍以上文为准。\n\n" + customText
             }
         }
     }
