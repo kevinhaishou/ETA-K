@@ -373,6 +373,7 @@ internal fun PluginDetailScreen(
                     )
                 }
             }
+        }
         item(key = "uninstall") {
             TextButton(
                 text = if (uninstalling) "正在删除…" else "删除插件",
