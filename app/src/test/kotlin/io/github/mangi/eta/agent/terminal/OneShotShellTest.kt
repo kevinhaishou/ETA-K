@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.terminal
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OneShotShellTest {
@@ -42,6 +43,17 @@ class OneShotShellTest {
         val result = execute("sleep 30", ByteArray(512 * 1024), timeoutSeconds = 1)
 
         assertEquals(-2, result.exitCode)
+    }
+
+    @Test
+    fun backgroundChildDoesNotBlockOneShotCommand() {
+        val startedAt = System.nanoTime()
+        val result = execute("sleep 30 & echo started", null, timeoutSeconds = 3)
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+
+        assertEquals(0, result.exitCode)
+        assertEquals("started", result.output.decodeToString().trim())
+        assertTrue("one-shot command returned after ${elapsedMs}ms", elapsedMs < 2_000)
     }
 
     private fun execute(command: String, input: ByteArray?, timeoutSeconds: Long = 5): OneShotShellResult =

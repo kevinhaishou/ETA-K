@@ -194,7 +194,9 @@ internal class ShellProcessSupervisor(
         ptyRows: Int = DEFAULT_PTY_ROWS,
     ): String {
         val managedCommand = command?.let { value ->
-            "$value\neta_status=${'$'}?\nwait\nexit ${'$'}eta_status"
+            // 不能在这里 `wait`：命令可能启动后台守护/服务，无参数 wait 会等待所有后台子进程，
+            // 导致一次性 terminal 调用一直挂到超时甚至永久占用执行线程。命令退出即返回，后台进程交给清理块回收。
+            "$value\neta_status=${'$'}?\nexit ${'$'}eta_status"
         }
         val payload = when (environment) {
             TerminalEnvironment.ANDROID -> buildAndroidPayload(
@@ -650,6 +652,10 @@ internal fun runOneShotShell(
         val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
         if (!finished) {
             processSupervisor.terminateProcessTree(process)
+            // 关闭管道解除读取线程阻塞，避免后台子进程继承 stdout/stderr 时线程长期挂住。
+            runCatching { process.inputStream.close() }
+            runCatching { process.errorStream.close() }
+            runCatching { process.outputStream.close() }
             outputThread.join(500)
             stderrThread.join(500)
             stdinThread.join(500)

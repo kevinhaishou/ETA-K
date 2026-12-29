@@ -488,12 +488,7 @@ internal class RootShellTerminalController(
             val marker = SessionStatusProtocol.newMarker()
             val stdoutStart = session.stdout.text().length
             val stderrStart = session.stderr.text().length
-            val commandBlock = buildString {
-                append(command)
-                append('\n')
-                append(SessionStatusProtocol.statusCommand(marker))
-                append('\n')
-            }
+            val commandBlock = SessionStatusProtocol.commandLine(marker, command) + "\n"
             runCatching {
                 session.process.outputStream.write(commandBlock.toByteArray(Charsets.UTF_8))
                 session.process.outputStream.flush()
