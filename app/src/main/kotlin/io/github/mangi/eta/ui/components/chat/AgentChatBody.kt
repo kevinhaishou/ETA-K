@@ -1305,6 +1305,26 @@ internal fun AgentConversationMessages(
                         }
                     }
                 }
+                item(key = "agent_question_cards") {
+                    val pendingQuestions by
+                        io.github.mangi.eta.agent.tool.AgentQuestionBus.pending.collectAsStateWithLifecycle()
+                    pendingQuestions.forEach { question ->
+                        io.github.mangi.eta.ui.components.AgentQuestionCard(
+                            id = question.id,
+                            kind = question.kind,
+                            title = question.title,
+                            question = question.question,
+                            options = question.options,
+                            multiSelect = question.multiSelect,
+                            toolName = question.toolName,
+                            toolArgsSummary = question.toolArgsSummary,
+                            approvalSessionOption = question.approvalSessionOption,
+                            onSubmit = { answer ->
+                                io.github.mangi.eta.agent.tool.AgentQuestionBus.submit(question.id, answer)
+                            },
+                        )
+                    }
+                }
                 item(key = ChatBottomSentinelKey) {
                     Spacer(
                         modifier = Modifier
