@@ -38,6 +38,7 @@ import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.planning.SplitPlanConfig
 import io.github.mangi.eta.agent.model.AgentUserContentPart
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
+import io.github.mangi.eta.agent.model.AgentSessionContextCache
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AgentToolDefinition
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
@@ -144,6 +145,7 @@ internal object AgentModelClient {
         externalSteeringPending: (() -> Boolean)? = null,
         earlyStopToolName: String? = null,
         onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
+        sessionCache: AgentSessionContextCache? = null,
         onForkHistoryProviderReady: ((() -> List<ConversationMessage>) -> Unit)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
@@ -192,18 +194,24 @@ internal object AgentModelClient {
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
         )
+        val decodedHistory = buildList {
+            history.forEach { item ->
+                runCatching { AgentConversationCodec.toAgentMessage(item) }
+                    .getOrNull()
+                    ?.let(::add)
+            }
+        }
+        val restoredHistory = if (sessionCache != null && !rewriteReply) {
+            val targetOrigin = ProtocolCompat.replayOrigin(provider.capabilities.endpoint, config)
+            sessionCache.restoreHistory(sessionId, decodedHistory, targetOrigin)
+        } else {
+            AgentSessionContextCache.RestoredHistory(decodedHistory, emptyMap())
+        }
         val messages = buildList {
             addAll(initialSystemMessages)
-            // 编排模式开启「执行层隔离」时，执行层只拿用户诉求 + 方案，不带此前对话：
-            // 真正的规划-执行分离，避免执行层被历史里的旧结论带偏。
+            // 分层执行时只把规划方案交给执行器，避免缓存恢复重新带入旧对话。
             val isolateExecutor = plannerPlan != null && SplitPlanConfig.isolateExecutor()
-            if (!isolateExecutor) {
-                history.forEach { item ->
-                    runCatching { AgentConversationCodec.toAgentMessage(item) }
-                        .getOrNull()
-                        ?.let(::add)
-                }
-            }
+            if (!isolateExecutor) addAll(restoredHistory.messages)
             plannerPlan?.let { plan ->
                 add(
                     AgentMessage.User(
@@ -228,12 +236,13 @@ internal object AgentModelClient {
                     "<reply_to_rewrite>\n$prompt\n</reply_to_rewrite>",
             )
         } else if (!compactOnly) {
-            val initialUser = messages.last() as AgentMessage.User
+            val initialUser = (messages.last() as AgentMessage.User).copy(
+                messageId = initialUserMessageId,
+                isRunStart = true,
+            )
+            sessionCache?.recordUserMessage(sessionId, initialUser)
             messages[messages.lastIndex] = AssistantScreenContextProjection.attach(
-                initialUser.copy(
-                    messageId = initialUserMessageId,
-                    isRunStart = true,
-                ),
+                initialUser,
                 assistantScreenContext,
             )
         }
@@ -322,6 +331,8 @@ internal object AgentModelClient {
             emitLoopGuardHardStopToUser = emitLoopGuardHardStopToUser,
             externalSteeringPending = externalSteeringPending,
             earlyStopToolName = earlyStopToolName,
+            initialToolResultImages = restoredHistory.toolResultImages,
+            sessionCache = if (rewriteReply) null else sessionCache,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
         val result = try {

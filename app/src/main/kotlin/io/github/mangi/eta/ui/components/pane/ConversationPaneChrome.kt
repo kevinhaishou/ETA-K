@@ -82,13 +82,13 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.MoveFile
 import top.yukonga.miuix.kmp.icon.symbol.NewMessage
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
-import top.yukonga.miuix.kmp.icon.symbol.Security2
+import top.yukonga.miuix.kmp.icon.symbol.SecurityCheck
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -344,7 +344,7 @@ private fun androidx.compose.foundation.layout.RowScope.PaneSelectionTopBarConte
         size = GlassTopAppBarDefaults.ButtonSize,
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
             contentDescription = cancelLabel,
             modifier = Modifier.size(22.dp),
             tint = colors.onSurface,
@@ -624,7 +624,7 @@ internal fun ConversationPaneBottomDock(
                                     size = ConversationPanelMetrics.DockButtonSize,
                                 ) {
                                     Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                                         contentDescription = cancelText,
                                         modifier = Modifier.size(24.dp),
                                         tint = colors.onSurface,
@@ -895,7 +895,7 @@ private fun PaneDockActionButtons(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         PaneDockCircleButton(
-            icon = MiuixIcons.Symbol.Security2,
+            icon = MiuixIcons.Symbol.SecurityCheck,
             contentDescription = permissionsDesc,
             showBadge = hasPermissionAttention,
             enabled = enabled,
