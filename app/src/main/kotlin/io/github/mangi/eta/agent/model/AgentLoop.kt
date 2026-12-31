@@ -170,6 +170,17 @@ internal class AgentLoop(
         transcript.add(message)
     }
 
+    /** Place steering and wrap-up messages before any trailing transient observation. */
+    private fun appendMessageBeforePendingObservation(message: AgentMessage) {
+        val insertAt = messages.indexOfLast { it is AgentMessage.User && it.isTransientObservation }
+        if (insertAt >= 0 && insertAt == messages.lastIndex) {
+            messages.add(insertAt, message)
+        } else {
+            messages.add(message)
+        }
+        transcript.add(message)
+    }
+
     /** 上下文压缩后清理已从消息列表折叠出去的孤儿工具截图与会话缓存条目，仍在窗口内的前缀全部保留。 */
     private fun pruneOrphanedSessionState() {
         val activeToolKeys = hashSetOf<String>()
