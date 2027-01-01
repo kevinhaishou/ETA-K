@@ -2061,6 +2061,34 @@ private val composerController: ComposerAutocompleteController by lazy(LazyThrea
         ) }
     }
 
+    suspend fun importSingleConversation(input: InputStream): String = withContext(Dispatchers.IO) {
+        val markdown = input.bufferedReader().use { it.readText() }.trim()
+        require(markdown.isNotBlank()) { appContext.getString(R.string.data_backup_import_conversation_empty) }
+        val title = markdown.lineSequence().firstOrNull { it.startsWith("# ") }
+            ?.removePrefix("# ")?.trim()?.takeIf { it.isNotBlank() }
+            ?: appContext.getString(R.string.conversation_unnamed)
+        withContext(Dispatchers.Main.immediate) {
+            val conversationId = "conv-${UUID.randomUUID()}"
+            val now = System.currentTimeMillis()
+            val imported = emptyChatState(defaultReasoningEffort()).copy(
+                messages = listOf(UserMessageUi(
+                    id = "import-${UUID.randomUUID()}",
+                    content = "以下是导入的单条会话记录：\n\n$markdown",
+                    createdAt = now,
+                )),
+            )
+            selectedConversationId = conversationId
+            conversationsById = conversationsById + (conversationId to imported)
+            conversationTitles = conversationTitles + (conversationId to title)
+            conversationUpdatedAt = conversationUpdatedAt + (conversationId to now)
+            homeState = imported
+            conversationPaneState = conversationPaneState.copy(selectedConversationId = conversationId)
+            refreshConversationSummaries()
+            persistConversations()
+            title
+        }
+    }
+
     private fun noticeText(code: SystemNoticeCode): String = appContext.getString(
         when (code) {
             SystemNoticeCode.Stopped -> R.string.system_notice_stopped

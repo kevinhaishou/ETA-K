@@ -567,7 +567,15 @@ internal class PluginManager private constructor(
         messageId: String,
         role: String,
         content: String,
+        surface: PluginSurface = PluginSurface.MESSAGE_ACTIONS,
     ): Result<PluginMessageActionResult> {
+        // Both surfaces use the same JS event, but their declarations and switches are separate.
+        val isComposer = surface == PluginSurface.COMPOSER_ACTIONS
+        if (!isComposer && surface != PluginSurface.MESSAGE_ACTIONS) {
+            return Result.failure(IllegalArgumentException("不支持的动作挂载面: ${surface.key}"))
+        }
+        val actionKind = if (isComposer) "输入框动作" else "消息动作"
+        val capability = if (isComposer) "输入框胶囊" else "消息菜单"
         val record = getPlugin(pluginId)
             ?: return Result.failure(IllegalStateException("未找到插件: $pluginId"))
         if (!record.enabled) {
@@ -576,11 +584,13 @@ internal class PluginManager private constructor(
         if (record.circuitBroken) {
             return Result.failure(IllegalStateException("插件 ${record.manifest.name} 因连续出错已熔断，请在插件详情恢复后重试"))
         }
-        if (PluginSurface.MESSAGE_ACTIONS.key in record.disabledSurfaces) {
-            return Result.failure(IllegalStateException("插件 ${record.manifest.name} 已关闭消息菜单能力"))
+        if (surface.key in record.disabledSurfaces) {
+            return Result.failure(IllegalStateException("插件 ${record.manifest.name} 已关闭${capability}能力"))
         }
-        val action = record.manifest.contributes.messageActions.firstOrNull { it.id == actionId }
-            ?: return Result.failure(IllegalStateException("未找到消息动作: $actionId"))
+        val contributions = record.manifest.contributes
+        val actions = if (isComposer) contributions.composerActions else contributions.messageActions
+        val action = actions.firstOrNull { it.id == actionId }
+            ?: return Result.failure(IllegalStateException("未找到${actionKind}: $actionId"))
 
         action.effect?.let { eff ->
             when (eff.type.lowercase()) {
@@ -647,7 +657,7 @@ internal class PluginManager private constructor(
                     timeoutMs = PluginJsEngine.DEFAULT_UI_TIMEOUT_MS,
                 )
                 if (!actRes.ok) {
-                    error(actRes.error ?: "消息动作执行失败")
+                    error(actRes.error ?: "${actionKind}执行失败")
                 }
                 val rawJson = actRes.valueJson?.trim()
                 if (!rawJson.isNullOrBlank() && rawJson.startsWith("{")) {

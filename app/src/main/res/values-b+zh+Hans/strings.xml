@@ -2027,4 +2027,8 @@
   <string name="onboarding_action_skip_linux">暂不安装，直接进入</string>
   <string name="onboarding_toast_linux_started">已开始在后台准备 %1$s 环境</string>
   <string name="settings_run_onboarding_title">初次使用引导</string>
+  <string name="data_backup_import_conversation">导入单条会话</string>
+  <string name="data_backup_import_conversation_summary">从 Markdown 文件导入为新的聊天</string>
+  <string name="data_backup_import_conversation_done">已导入会话：%1$s</string>
+  <string name="data_backup_import_conversation_empty">所选会话文件为空。</string>
 </resources>

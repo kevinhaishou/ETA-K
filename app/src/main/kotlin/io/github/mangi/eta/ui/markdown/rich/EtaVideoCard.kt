@@ -100,7 +100,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.Image
@@ -862,7 +862,7 @@ private fun EtaVideoFullscreenDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                                 contentDescription = stringResource(R.string.action_close),
                                 modifier = Modifier.size(20.dp),
                                 tint = Color.White,

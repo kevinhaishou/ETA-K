@@ -19,6 +19,7 @@ import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
+internal const val ChatHistoryBoundaryKey = "agent-chat-earlier-messages"
 internal const val ChatBottomSentinelKey = "agent-chat-bottom-sentinel"
 
 // Compose LazyList 的 NearestRangeKeyIndexMap 单次向前索引余量下界为 100（滑动窗口 30 + 额外 100）。

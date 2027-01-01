@@ -2052,4 +2052,8 @@
   <string name="onboarding_action_skip_linux">Skip for now &amp; enter</string>
   <string name="onboarding_toast_linux_started">Preparing %1$s in the background</string>
   <string name="settings_run_onboarding_title">Setup guide</string>
+  <string name="data_backup_import_conversation">Import single conversation</string>
+  <string name="data_backup_import_conversation_summary">Import a Markdown conversation as a new chat</string>
+  <string name="data_backup_import_conversation_done">Imported conversation: %1$s</string>
+  <string name="data_backup_import_conversation_empty">The selected conversation file is empty.</string>
 </resources>

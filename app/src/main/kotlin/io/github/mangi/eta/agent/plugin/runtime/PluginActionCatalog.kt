@@ -120,6 +120,7 @@ internal object PluginActionCatalog {
                     messageId = "composer",
                     role = "user",
                     content = draft,
+                    surface = PluginSurface.COMPOSER_ACTIONS,
                 ).getOrThrow()
                 Outcome(
                     toast = result.toast,

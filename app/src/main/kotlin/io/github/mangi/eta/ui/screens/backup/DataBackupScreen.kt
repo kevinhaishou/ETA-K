@@ -43,6 +43,7 @@ internal fun DataBackupScreen(
     onBack: () -> Unit,
     onExport: suspend (OutputStream) -> EtaBackupSummary,
     onImport: suspend (InputStream) -> EtaBackupSummary,
+    onImportConversation: suspend (InputStream) -> String,
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -92,6 +93,29 @@ internal fun DataBackupScreen(
         if (uri != null) {
             pendingImportUri = uri
             showImportDialog = true
+        }
+    }
+
+    val importConversationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: error(context.getString(R.string.data_backup_file_open_failed))
+                val title = input.use { onImportConversation(it) }
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.data_backup_import_conversation_done, title),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } catch (throwable: Throwable) {
+                showFailure(throwable)
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -194,6 +218,14 @@ internal fun DataBackupScreen(
                     enabled = !busy,
                     onClick = {
                         importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.data_backup_import_conversation),
+                    summary = stringResource(R.string.data_backup_import_conversation_summary),
+                    enabled = !busy,
+                    onClick = {
+                        importConversationLauncher.launch(arrayOf("text/markdown", "text/plain", "text/*"))
                     },
                 )
             }

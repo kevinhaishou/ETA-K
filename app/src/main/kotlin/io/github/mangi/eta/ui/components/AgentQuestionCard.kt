@@ -23,7 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Contacts
-import top.yukonga.miuix.kmp.icon.symbol.Security2
+import top.yukonga.miuix.kmp.icon.symbol.SecurityCheck
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import io.github.mangi.eta.agent.tool.AgentQuestionBus
 import top.yukonga.miuix.kmp.basic.Icon
@@ -75,7 +75,7 @@ internal fun AgentQuestionCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painter = rememberSymbolPainter(
-                        if (isApproval) MiuixIcons.Symbol.Security2 else MiuixIcons.Symbol.Contacts,
+                        if (isApproval) MiuixIcons.Symbol.SecurityCheck else MiuixIcons.Symbol.Contacts,
                     ),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),

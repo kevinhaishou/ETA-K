@@ -34,7 +34,7 @@ import io.github.mangi.eta.R
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -164,7 +164,7 @@ private fun QuoteStripClearButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
             contentDescription = contentDescription,
             modifier = Modifier.size(13.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

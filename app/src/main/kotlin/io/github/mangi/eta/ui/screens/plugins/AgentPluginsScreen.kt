@@ -72,9 +72,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Ai
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Error2
+import top.yukonga.miuix.kmp.icon.symbol.Error
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Forward
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
@@ -337,7 +337,7 @@ internal fun AgentPluginsScreen(
             }
             if (searchState.text.isNotEmpty()) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                     contentDescription = null,
                     tint = palette.textSecondary,
                     modifier = Modifier
@@ -703,7 +703,7 @@ private fun InstalledPluginRow(
         ) {
             Icon(
                 painter = rememberSymbolPainter(if (hasError) {
-                    MiuixIcons.Symbol.Error2
+                    MiuixIcons.Symbol.Error
                 } else {
                     connectorIconForId(record.manifest.id, record.manifest.category)
                 }),
