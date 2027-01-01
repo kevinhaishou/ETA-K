@@ -169,8 +169,12 @@ internal fun AgentAppShell(
     }
 
     val pageContent: @Composable () -> Unit = {
-        // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
-        val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
+        // 首页与终端顶栏高度固定，不参与折叠；壁纸页继续使用透明的共享背景。
+        val scrollBehavior = if (currentRoute is AppRoute.Home || currentRoute is AppRoute.Terminal) {
+            null
+        } else {
+            MiuixScrollBehavior()
+        }
         val wallpaperActive = isChatWallpaperActive()
         val pageBackdrop = rememberGlassBackdrop(
             if (wallpaperActive) Color.Transparent else MiuixTheme.colorScheme.surface,

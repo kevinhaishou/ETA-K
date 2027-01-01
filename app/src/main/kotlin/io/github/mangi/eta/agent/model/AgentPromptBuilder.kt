@@ -115,6 +115,8 @@ internal object AgentPromptBuilder {
         visibleToolNames: Set<String>? = null,
         armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
         armorSourceText: String = "",
+        allReachableToolNames: Set<String>? = visibleToolNames,
+        deferredSummary: String = "",
     ): List<AgentMessage> = buildList {
         addAll(
             buildSystemMessages(
@@ -129,6 +131,8 @@ internal object AgentPromptBuilder {
                 visibleToolNames = visibleToolNames,
                 armorStrength = armorStrength,
                 armorSourceText = armorSourceText,
+                allReachableToolNames = allReachableToolNames,
+                deferredSummary = deferredSummary,
             ),
         )
         history.forEach { item ->
@@ -156,6 +160,8 @@ internal object AgentPromptBuilder {
         visibleToolNames: Set<String>? = null,
         armorStrength: ArmorPolicy.Strength = ArmorPolicy.Strength.OFF,
         armorSourceText: String = "",
+        allReachableToolNames: Set<String>? = visibleToolNames,
+        deferredSummary: String = "",
     ): List<AgentMessage.System> = buildList {
         // armor 帧排在所有 system 消息之前：越靠前越能压住后文的对齐惯性。
         ArmorEngine.framesFor(armorSourceText, armorStrength).forEach { frame ->
@@ -192,7 +198,7 @@ internal object AgentPromptBuilder {
                     hasAppInspectTool = hasAppInspectTool,
                     hasTerminalTools = hasTerminalTools,
                     hasWebOrBrowserTools = hasWebOrBrowserTools,
-                    visibleToolNames = visibleToolNames,
+                    visibleToolNames = allReachableToolNames ?: visibleToolNames,
                 ),
             ),
         )
@@ -207,6 +213,9 @@ internal object AgentPromptBuilder {
             add(AgentMessage.system(buildSubagentSection()))
         }
         add(AgentMessage.system(buildRichCardSection()))
+        if (deferredSummary.isNotBlank()) {
+            add(AgentMessage.system("<extended_tools>\n$deferredSummary\n</extended_tools>"))
+        }
         roleplayContext?.personaMessage()?.let(::add)
         buildMemorySystemMessage(memoryContext, writable = roleplayContext == null)?.let(::add)
         buildSkillSystemMessage(skillContext)?.let(::add)
